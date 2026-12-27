@@ -1,6 +1,7 @@
 // Runs OrinWon's tests on what the demo runs on: Python and PostgreSQL made for the browser.
 // `npm test` runs every file, several at a time and each with a database of its own.
 // `npm test -- test_ledger.py -k journal` runs one file, and passes the rest on to pytest.
+// `npm test -- --share=1/6` runs every sixth part, for six computers that each take a share.
 import { spawn } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { availableParallelism } from "node:os";
@@ -15,17 +16,20 @@ const [first, ...rest] = process.argv.slice(2);
 if (first === "--part") process.exit(await run(rest));
 
 await prepare({ to: runtime, withTests: true });
-if (first) process.exit(await part([first, ...rest]));
+const share = /^--share=(\d+)\/(\d+)$/.exec(first ?? "");
+if (first && !share) process.exit(await part([first, ...rest]));
 
 // The largest files first, so that no long one is left for the end.
 const size = (name) => statSync(join(tests, name)).size;
 const files = readdirSync(tests).filter((name) => /^test_.*\.py$/.test(name));
 files.sort((a, b) => size(b) - size(a));
 // A large file runs in parts, side by side.
-const waiting = files.flatMap((name) => {
+const all = files.flatMap((name) => {
   const parts = Math.ceil(size(name) / 20_000);
   return Array.from({ length: parts }, (_, place) => (parts > 1 ? [name, `--part-of=${place + 1}/${parts}`] : [name]));
 });
+const waiting = share ? all.filter((_, place) => place % Number(share[2]) === Number(share[1]) - 1) : all;
+if (!waiting.length) throw new Error("There are no tests in this share.");
 let failed = 0;
 async function take() {
   for (let options = waiting.shift(); options; options = waiting.shift()) {
