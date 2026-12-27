@@ -1,0 +1,48 @@
+"""What visitors find when the demo opens."""
+
+import json
+from datetime import date
+
+import pytest
+from pyodide.ffi import run_sync
+
+from demo import example, server
+
+
+@pytest.fixture(scope="module")
+def demo():
+    class Later(date):
+        """Long after the newest tax tables, when the demo still has to open."""
+
+        @classmethod
+        def today(cls):
+            return date(2031, 5, 5)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(example, "date", Later)
+        yield run_sync(server.start())
+
+
+def call(demo, method, url, body=None):
+    sent = b"" if body is None else json.dumps(body).encode()
+    return run_sync(demo.answer(method, url, {"content-type": "application/json"}, sent))
+
+
+def test_both_people_can_enter_and_have_a_record(demo):
+    assert call(demo, "GET", "/api/sections/hr/populus/people").status == 401
+    for who, status in (("admin", 200), ("employee", 403)):
+        assert call(demo, "POST", f"/demo/enter/{who}").status == 204
+        assert call(demo, "GET", "/api/sections/hr/populus/me").status == 200
+        assert call(demo, "GET", "/api/sections/hr/populus/people").status == status
+    assert call(demo, "POST", "/demo/enter/nobody").status == 404
+
+
+def test_every_email_can_be_read(demo):
+    emails = call(demo, "GET", "/demo/emails").json()
+    assert {email["address"] for email in emails} == {email for email, _ in server.PEOPLE.values()}
+
+
+def test_opening_it_again_keeps_what_is_there(demo):
+    count = "SELECT count(*) AS n FROM pay_employees"
+    before = demo.pool._connection.execute(count).fetchone()
+    assert run_sync(server.start()).pool._connection.execute(count).fetchone() == before

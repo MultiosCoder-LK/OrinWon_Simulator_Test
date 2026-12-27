@@ -1,0 +1,54 @@
+/* The paycheck calculator. It builds on Payroll's styles. */
+.calculator { --slice-net: var(--side-0); --slice-taxes: var(--side-1); --slice-deductions: #c9821a; }
+.calculator .switcher { justify-self: start; }
+.whose { flex: 0 1 380px; }
+.from-record { display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.calculator-sides { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+.calculator-sides > form { gap: 20px; }
+/* The state's fields are a card on Payroll's page. Here they are in one already. */
+.calculator-sides form .plan-card { padding: 0; border: 0; }
+.calculator-result { position: sticky; top: 12px; }
+.calculator-paper { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+.rows { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.rows > .text-button { justify-self: start; min-height: 32px; }
+.calculator-row { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 1fr) 36px; gap: 6px 12px; align-items: start; }
+.calculator-row-short { grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) 36px; }
+.calculator-row > .icon-button { margin-top: 34px; }
+.calculator-row > .hint { grid-column: 1 / -1; }
+.ring { position: relative; justify-self: center; width: min(240px, 100%); }
+.ring svg { display: block; width: 100%; }
+.ring circle { fill: none; stroke-width: 26; }
+.ring-empty { stroke: var(--line); }
+.ring-part.slice-net { stroke: var(--slice-net); }
+.ring-part.slice-taxes { stroke: var(--slice-taxes); }
+.ring-part.slice-deductions { stroke: var(--slice-deductions); }
+.ring-middle { position: absolute; inset: 22%; display: grid; align-content: center; justify-items: center; text-align: center; pointer-events: none; }
+.ring-middle span { color: var(--muted); font-size: 0.8125rem; line-height: 1.25; }
+.ring-middle strong { font-size: 1.375rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.swatch.slice-net { background: var(--slice-net); }
+.swatch.slice-taxes { background: var(--slice-taxes); }
+.swatch.slice-deductions { background: var(--slice-deductions); }
+.calculator .list .part td:first-child { padding-left: 32px; }
+.calculator .table-frame { max-height: none; }
+.calculator .take-home td { background: var(--tint); font-weight: 700; }
+.calculator .list tbody + tbody tr:first-child td { border-top: 1px solid var(--line); }
+
+/* Long names wrap, so that both columns of amounts fit beside the form and on a phone. */
+@media (max-width: 1400px) {
+  .calculator .list th, .calculator .list td { padding-inline: 8px; }
+  .calculator .list .part td:first-child { padding-left: 16px; }
+  .calculator .list td:first-child, .calculator .list th { white-space: normal; }
+  .calculator .list table { font-size: 0.875rem; }
+}
+@media (max-width: 1080px) {
+  .calculator-sides { grid-template-columns: minmax(0, 1fr); }
+  .calculator-result { position: static; }
+}
+@media (max-width: 480px) {
+  .calculator .plan-card { padding: 16px 14px; }
+  .calculator-row { gap: 6px 8px; }
+}
+@media (max-width: 380px) {
+  .calculator .list th, .calculator .list td { padding-inline: 4px; }
+  .calculator .list table { font-size: 0.8125rem; }
+}

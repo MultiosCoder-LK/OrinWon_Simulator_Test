@@ -1,0 +1,62 @@
+/* Form W-2. The paper is white with black ink, also on a dark screen. */
+.w2-paper { background: #fff; color: #000; border: 1px solid var(--line); border-radius: 12px; padding: 20px; display: grid; grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.w2-scroll { overflow-x: auto; }
+.w2 { min-width: 720px; max-width: 820px; font: 13px/1.25 Arial, Helvetica, sans-serif; color: #000; }
+.w2:not(.w2-copy-B) { display: none; }
+.w2 p { margin: 0; }
+.w2-mark { font-weight: 700; font-size: 15px; text-align: center; padding-bottom: 4px; }
+.w2-grid { display: grid; grid-template-columns: 47% 53%; border: 1px solid #000; }
+.w2-box { display: flex; flex-direction: column; gap: 1px; padding: 2px 5px 3px; min-width: 0; border-bottom: 1px solid #000; min-height: 36px; }
+.w2-title { font-size: 9.5px; line-height: 1.2; }
+.w2-value { font-size: 13px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.w2-a { border-right: 1px solid #000; }
+.w2-note { font-size: 9.5px; line-height: 1.2; }
+.w2-left { display: flex; flex-direction: column; border-right: 1px solid #000; }
+.w2-left > :last-child { flex: 1 1 auto; }
+.w2-lines { min-height: 74px; }
+.w2-lines .w2-value { white-space: pre-line; }
+.w2-right { display: grid; grid-template-columns: 1fr 1fr; align-content: start; }
+.w2-right > :nth-child(odd) { border-right: 1px solid #000; }
+.w2-right > .w2-box .w2-value { text-align: right; }
+.w2-copy-B .w2-key { outline: 2px solid #000; outline-offset: -2px; }
+.w2-stack { display: flex; flex-direction: column; }
+.w2-stack > :last-child { flex: 1 1 auto; }
+.w2-checks { flex-direction: row; justify-content: space-between; font-size: 9.5px; line-height: 1.15; }
+.w2-checks > span { display: flex; flex-direction: column; justify-content: space-between; max-width: 58px; }
+.w2-check { display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid #000; font-weight: 700; font-size: 11px; }
+.w2-other { min-height: 62px; }
+.w2-item { display: flex; justify-content: space-between; gap: 8px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.w2-twelve { display: grid; grid-template-columns: 34px 1fr; }
+.w2-twelve .w2-title { grid-column: 1 / -1; }
+.w2-twelve .w2-code { border-right: 1px solid #000; font-weight: 700; }
+.w2-twelve .w2-value { text-align: right; }
+.w2-states { grid-column: 1 / -1; display: grid; grid-template-columns: 7% 19% 17% 13% 16% 12% 16%; }
+.w2-states > span { padding: 2px 5px; border-right: 1px solid #000; min-height: 20px; min-width: 0; }
+.w2-states > span:nth-child(7n) { border-right: 0; }
+.w2-states > .w2-value { font-size: 12px; }
+.w2-states > .w2-value:nth-child(n + 15) { border-top: 1px dashed #000; }
+.w2-foot { display: grid; grid-template-columns: 1fr auto 1fr; align-items: baseline; gap: 0 12px; padding-top: 4px; font-size: 11px; }
+.w2-foot > :nth-child(3) { text-align: right; }
+.w2-name { font-size: 20px; }
+.w2-year { font-size: 24px; letter-spacing: 0.04em; }
+.w2-label { grid-column: 1 / -1; }
+.w2-notices { font: 13px/1.45 Arial, Helvetica, sans-serif; color: #000; max-width: 820px; }
+.w2-notices h3 { font-size: 15px; margin: 0 0 6px; color: #000; }
+.w2-notices p { margin: 0 0 8px; }
+.w2-notices p + h3 { margin-top: 14px; }
+.w2-indent { padding-left: 16px; }
+
+@media print {
+  @page { margin: 0.5in; }
+  .w2-paper { border: 0; padding: 0; display: block; }
+  .w2-scroll { overflow: visible; }
+  .w2, .w2:not(.w2-copy-B) { display: block; min-width: 0; max-width: none; break-inside: avoid; margin-bottom: 0.12in; padding-bottom: 0.12in; border-bottom: 1px dashed #000; }
+  .w2 .w2-box { min-height: 27px; padding: 1px 5px; }
+  .w2 .w2-states .w2-title { font-size: 8px; white-space: nowrap; }
+  .w2 .w2-item { font-size: 9.5px; }
+  .w2 .w2-lines { min-height: 56px; }
+  .w2 .w2-other { min-height: 40px; }
+  main:has(.w2-paper), .payroll:has(.w2-paper), .w2-view { display: block; margin: 0; padding: 0; }
+  .w2-notices { break-before: page; font-size: 10.5px; max-width: none; }
+  .payroll:has(.w2-paper) > :not(.w2-view), .w2-view > :not(.w2-paper) { display: none !important; }
+}

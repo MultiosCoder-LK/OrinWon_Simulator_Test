@@ -1,0 +1,20 @@
+{
+  "ca": {"report": "DE 9 and DE 9C", "file": "e-Services for Business of the EDD", "with_withholding": true, "source": "https://edd.ca.gov/en/payroll_taxes/due_dates_calendar/"},
+  "fl": {"report": "RT-6", "file": "eFile and Pay of the Department of Revenue", "source": "https://floridarevenue.com/forms_library/current/rt6n.pdf"},
+  "ga": {"report": "Quarterly tax and wage report", "file": "The Georgia Department of Labor", "source": "https://dol.georgia.gov/file-tax-and-wage-reports-and-make-payments"},
+  "il": {"report": "UI-3/40", "file": "MyTax Illinois", "note": "Employers with 25 or more employees report wages every month too.", "source": "https://ides.illinois.gov/employer-resources/taxes-reporting/quarterly-filing-requirements.html"},
+  "ma": {"report": "Employment and wage detail report", "file": "Unemployment Services for Employers", "source": "https://www.mass.gov/how-to/submit-employment-and-wage-detail-report"},
+  "mi": {"report": "Quarterly wage/tax report", "file": "MiUI", "day": 25, "source": "https://www.michigan.gov/leo/bureaus-agencies/uia/tools/employer-help-center/submit-reports-and-payments"},
+  "mn": {"report": "Wage detail report", "file": "The Minnesota Unemployment Insurance program", "source": "https://uimn.org/employers/wages-taxes/due-dates/index.jsp"},
+  "mo": {"report": "Quarterly contribution and wage report", "file": "The Division of Employment Security", "source": "https://labor.mo.gov/des/employers/quarterly-reports"},
+  "nc": {"report": "NCUI 101", "file": "The Division of Employment Security", "source": "https://www.des.nc.gov/employers/file-adjust-or-review-quarterly-tax-wage-report"},
+  "nj": {"report": "NJ-927 and WR-30", "file": "The state's online filing for employers", "with_withholding": true, "day": 30, "fixed": true, "source": "https://www.nj.gov/labor/ea/help/faqs/faq_general.shtml"},
+  "ny": {"report": "NYS-45", "file": "Online Services of the Tax Department", "with_withholding": true, "source": "https://dol.ny.gov/nys-45-quarterly-reporting"},
+  "or": {"report": "Form OQ", "file": "Frances Online", "with_withholding": true, "source": "https://www.oregon.gov/dor/programs/businesses/pages/withholding-and-payroll-tax.aspx"},
+  "pa": {"report": "UC-2 and UC-2A", "file": "UCMS", "note": "It also asks for each employee's credit weeks, which aren't worked out here.", "source": "https://www.pa.gov/services/dli/file-unemployment-compensation-quarterly-wage-tax-reports"},
+  "sd": {"report": "Quarterly report", "file": "The Reemployment Assistance Division", "source": "https://dlr.sd.gov/ra/businesses/default.aspx"},
+  "tx": {"report": "Quarterly wage report and tax payment", "file": "The Texas Workforce Commission", "source": "https://www.twc.texas.gov/programs/unemployment-tax/tax-report-payment-due-dates"},
+  "ut": {"report": "Wage list", "file": "The Department of Workforce Services", "source": "https://law.cornell.edu/regulations/utah/Utah-Admin-Code-R994-305-801"},
+  "va": {"report": "FC-20 and FC-21", "file": "The Virginia Employment Commission", "source": "https://www.vec.virginia.gov/faqs?category=employers"},
+  "wa": {"report": "Quarterly tax and wage report", "file": "The Employment Security Department", "source": "https://esd.wa.gov/employer-requirements/quarterly-reports/how-file-your-quarterly-tax-and-wage-reports"}
+}

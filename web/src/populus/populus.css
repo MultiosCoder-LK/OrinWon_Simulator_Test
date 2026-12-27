@@ -1,0 +1,29 @@
+/* Populus. It builds on the styles of payroll and the accounting system. */
+.person-head { display: flex; align-items: center; gap: 16px; }
+.person-head h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; font-size: 1.5rem; }
+.person-head .avatar { width: 56px; height: 56px; font-size: 1.25rem; }
+.populus .avatar { background: var(--tint-strong); }
+.populus-list { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.populus-list li { display: flex; gap: 12px; }
+.populus-list li > svg { flex: none; margin-top: 3px; color: var(--muted); }
+.populus-list li > div { min-width: 0; }
+.populus-list a, .team a { text-decoration: none; font-weight: 600; }
+.populus-list a:hover, .team a:hover { text-decoration: underline; }
+.populus-list .hint, .team .hint { display: block; }
+.populus h3 + .table-frame { margin-top: 10px; }
+.populus h4 { margin: 0 0 10px; font-size: 0.875rem; color: var(--muted); font-weight: 600; }
+.populus .list td .pill { margin-left: 8px; }
+.populus .list td > .pill:first-child { margin-left: 0; }
+.populus .tile dd:not(.tile-change) { overflow-wrap: anywhere; }
+.populus .history { margin: 0; }
+.populus .history .change { display: contents; }
+.team { margin: 0; padding: 0; list-style: none; }
+.team .team { margin-left: 21px; padding-left: 27px; border-left: 2px solid var(--line); }
+.team-person { display: flex; align-items: center; gap: 12px; padding: 8px 0; }
+.team-person .avatar { width: 42px; height: 42px; }
+.plan-dialog .fields { display: grid; gap: 16px; align-items: start; }
+
+@media (max-width: 600px) {
+  .team .team { margin-left: 12px; padding-left: 14px; }
+  .populus .item-list li { grid-template-columns: minmax(0, 1fr); padding: 8px 0; }
+}

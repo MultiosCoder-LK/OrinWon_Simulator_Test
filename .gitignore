@@ -1,0 +1,15 @@
+# Made by `npm run build` and `npm run dev`
+web/public/runtime/
+dist/
+node_modules/
+
+__pycache__/
+.pytest_cache/
+.venv/
+.DS_Store
+
+# Never part of the demo
+.env
+outbox/
+database/data/
+database/backups/

@@ -1,0 +1,92 @@
+/* Timekeeping and payroll. They build on the accounting system's styles. */
+.payroll .pill-draft { background: var(--changed); }
+.payroll .pill-final { background: color-mix(in srgb, var(--better) 14%, var(--surface)); color: var(--better); }
+.problems ul { margin: 6px 0 0; padding-left: 20px; }
+.problems > div { flex: 1 1 320px; }
+.steps { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
+.steps p { flex: 1 1 300px; margin: 0; }
+.clock { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; }
+.clock-now { flex: 1 1 240px; }
+.clock-now strong { display: block; font-size: 1.375rem; }
+.day-row { display: grid; grid-template-columns: minmax(100px, 1fr) minmax(100px, 1fr) minmax(130px, 1.4fr) auto; align-items: end; gap: 10px; }
+.day-row + .day-row { margin-top: 10px; }
+.day-off { grid-template-columns: minmax(130px, 1.4fr) minmax(100px, 1fr) auto; }
+.payroll .off td { color: var(--muted); }
+.payroll .weekend td { background: var(--row-total); }
+.payroll fieldset { min-width: 0; }
+.payroll .plan-card > .button, .payroll .plan-card > div > .button { justify-self: start; }
+.payroll .fields { display: grid; gap: 16px; align-items: start; }
+.paystub { display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; }
+.paystub-net { font-size: 2rem; font-weight: 700; letter-spacing: -0.02em; line-height: 1.1; }
+.paystub h3 { margin-bottom: 8px; }
+.check-lines { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px 32px; padding: 6px 0 14px; }
+.check-lines dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; margin: 6px 0 0; }
+.check-lines dd { margin: 0; text-align: right; }
+.check-lines h4 { margin: 0; font-size: 0.875rem; color: var(--muted); font-weight: 600; }
+.payroll .list td.wrap { white-space: normal; }
+.payroll .notes { margin: 0; padding-left: 20px; }
+.tax-topic { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tax-topic h4 { margin: 0 0 8px; font-size: 0.875rem; color: var(--muted); font-weight: 600; }
+.tax-topic summary, .edit-group summary { cursor: pointer; font-weight: 600; }
+.tax-topic p { margin: 0; }
+.figure { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; }
+.figure > span { color: var(--muted); }
+.figure-group { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--line); }
+.bracket-tables { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 16px 28px; align-items: start; }
+.brackets { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.brackets caption { text-align: left; font-weight: 600; padding-bottom: 4px; }
+.brackets th, .brackets td { padding: 4px 0 4px 12px; text-align: right; border-bottom: 1px solid var(--line); font-size: 0.9375rem; }
+.brackets th:first-child, .brackets td:first-child { padding-left: 0; text-align: left; }
+.brackets th { color: var(--muted); font-weight: 500; font-size: 0.8125rem; }
+.sources a { overflow-wrap: anywhere; }
+.payroll .edit-group, .plan-dialog .edit-group { display: grid; gap: 12px; color: var(--ink); }
+.edit-group[open] > :not(summary) { margin-top: 12px; }
+.edit-rows { display: grid; gap: 8px; border: 0; padding: 0; margin: 0; justify-items: start; }
+.edit-rows legend { font-weight: 600; padding: 0 0 6px; }
+.edit-row { display: flex; gap: 8px; align-items: center; width: 100%; }
+.edit-row .input { flex: 1 1 80px; min-width: 0; }
+
+@media (max-width: 600px) {
+  .day-row, .day-off { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media print {
+  .paystub-actions { display: none; }
+  .payroll .plan-card { border: 0; padding: 0; }
+}
+
+/* Quarterly returns: a form shows as a whole, and its wide list wraps its headings. */
+.whole .table-frame { max-height: none; }
+.whole th { white-space: normal; vertical-align: bottom; }
+.whole .wages th, .whole .wages td { padding-inline: 8px; }
+.ledger .shifts { white-space: pre-line; }
+.paid-and-corrected { display: grid; gap: 12px; }
+.ledger .changes th, .ledger .changes td { padding-inline: 8px; }
+.changes td { vertical-align: top; }
+.ledger .pill { white-space: nowrap; }
+.ledger .list td.about { min-width: 150px; overflow-wrap: break-word; }
+.ledger .changes td.about { min-width: 120px; }
+.ssn-number { padding: 9px 0; font-size: 1.0625rem; font-variant-numeric: tabular-nums; }
+.ssn-actions { display: flex; flex-wrap: wrap; gap: 4px 20px; }
+.ssn-label { font-weight: 600; }
+
+/* Leave and benefits */
+.leave-tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+.leave-tile { display: grid; gap: 2px; padding: 14px 16px; text-align: left; font: inherit; color: inherit; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; cursor: pointer; }
+.leave-tile strong { font-size: 1.375rem; font-variant-numeric: tabular-nums; }
+.leave-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); }
+.day-row.level-row { grid-template-columns: minmax(150px, 1.8fr) minmax(90px, 1fr) minmax(90px, 1fr) auto; width: 100%; }
+.edit-rows .day-row { width: 100%; }
+@media (max-width: 600px) {
+  .day-row.level-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .day-row.day-off { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; }
+  .day-row.level-row > :first-child { grid-column: 1 / -1; }
+  .leave-balances :is(th, td) { padding-inline: 7px; }
+}
+.day-row.day-off { align-items: start; }
+.day-row.day-off > .icon-button { margin-top: 28px; }
+.pair > * { align-content: start; }
+
+/* Pay types */
+.check-row { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.day-row > .check-row { grid-column: 1 / -1; }
+.payroll .pill-type { margin-left: 4px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--ink); }
