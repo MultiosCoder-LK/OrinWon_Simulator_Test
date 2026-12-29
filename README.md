@@ -37,6 +37,10 @@ The first start downloads Python for the browser and its packages, about 7 MB. E
 
 In the repository's **Settings**, under **Pages**, set the source to **GitHub Actions**. Every push to `main` then runs the tests and publishes the website, as described in `.github/workflows/pages.yml`.
 
+## Shared tax data file
+
+`web/public/tax-data.json` has the published federal, state and local payroll tax figures of 2020 to 2027, each with a link to its source. Update Tax Data in OrinWon downloads it from <https://multioscoder-lk.github.io/OrinWon_Simulator_Test/tax-data.json> and compares it with its own figures. It has nothing about any company. It is not tax advice.
+
 ## Folders
 
 | Folder | What it is |
