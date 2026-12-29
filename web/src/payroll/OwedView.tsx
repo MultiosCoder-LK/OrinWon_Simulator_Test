@@ -72,7 +72,7 @@ export function OwedView() {
                     </td>
                     <td>
                       {row.balance > 0 && (
-                        <button
+                        <button data-writes
                           type="button"
                           className="text-button"
                           onClick={() => setTyped({ ...typed, [row.id]: row.balance.toFixed(2) })}
@@ -104,7 +104,7 @@ export function OwedView() {
                 onChange={(event) => setReference(event.target.value)}
               />
             </label>
-            <button className="button" disabled={busy || !total || !day}>
+            <button data-writes className="button" disabled={busy || !total || !day}>
               Record {total ? dollars(total) : "payment"}
             </button>
           </div>

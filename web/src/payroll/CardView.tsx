@@ -17,7 +17,7 @@ import type { CardDay, Timecard } from "./types";
 export function CardView({ id }: { id: string }) {
   const { path, basics, revision, reload } = usePay();
   const view = useView();
-  const first = view.get("first") || basics.periods.find((period) => period.first <= basics.today)!.first;
+  const first = view.get("first") || (basics.employees.find((row) => String(row.id) === id)?.first ?? basics.periods.find((period) => period.first <= basics.today)!.first);
   const { data: card, error } = useLoaded<Timecard>(`${path}/timecards/${encodeURIComponent(id)}?first=${first}`, revision);
   const [editing, setEditing] = useState<CardDay>();
   const { busy, error: problem, submit } = useSubmit();
@@ -45,9 +45,9 @@ export function CardView({ id }: { id: string }) {
           </>
         }
       >
-        <PeriodSelect value={first} onChange={(next) => view.set({ first: next })} />
+        <PeriodSelect of={card.periods} value={first} onChange={(next) => view.set({ first: next })} />
         {(!card.exported || card.correction?.open) && (
-          <button
+          <button data-writes
             type="button"
             className={manager ? "button button-quiet" : "button"}
             disabled={busy || card.problems.length > 0}
@@ -75,7 +75,7 @@ export function CardView({ id }: { id: string }) {
           {card.correction.open && (
             <p>
               The last change isn't posted yet. Approve the timecard, and then post the correction under{" "}
-              <Go view="home" params={{ first }}>
+              <Go view="home" params={{ first, calendar: card.calendar }}>
                 Timecards
               </Go>
               .
@@ -155,7 +155,7 @@ export function CardTables({ card, onEdit }: { card: Timecard; onEdit?: (day: Ca
                   {onEdit && (
                     <td className="number">
                       {day.works && (
-                        <button type="button" className="text-button" onClick={() => onEdit(day)}>
+                        <button data-writes type="button" className="text-button" onClick={() => onEdit(day)}>
                           {card.exported ? "Correct" : "Edit"}
                           <span className="visually-hidden"> {weekday(day.day)}</span>
                         </button>

@@ -12,9 +12,11 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from orinwon.access import Level, PageAccess, access_here
 from orinwon.accounts import User
 from orinwon.pages import InputError
 
+from .access import BOOKS
 from . import files, imports, ledger, plans, setup, store, views
 from .cube import STEPS, YEAR, Cells, Leaf, Model
 from .example import CLOSED, example
@@ -154,6 +156,7 @@ def tops_of(model: Model, statement: str | None) -> list[int]:
 def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     routes = APIRouter()
     SignedIn = Annotated[User, Depends(signed_in)]
+    Here = Annotated[PageAccess, Depends(access_here)]
 
     def reading(plan_id: int):
         with pool.connection() as db:
@@ -169,25 +172,21 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
             store.lock(db)
             yield db
 
-    def admin_only(user: SignedIn) -> None:
-        if not user.is_admin:
-            raise HTTPException(403, "Only admins can change the setup.")
-
     # With scope="function" a change is saved before the answer goes out, so the next request sees it.
     Reading = Annotated[Plan, Depends(reading, scope="function")]
     Writing = Annotated[Plan, Depends(writing, scope="function")]
     WritingPlans = Annotated[Connection, Depends(writing_plans, scope="function")]
 
     @routes.get("/plans")
-    def get_plans(user: SignedIn) -> dict:
+    def get_plans(user: SignedIn, access: Here) -> dict:
         with pool.connection() as db:
             return {
                 "plans": plans.load_plans(db),
                 "templates": [{"key": t.key, "name": t.name, "summary": t.summary} for t in TEMPLATES.values()],
-                "can_set_up": user.is_admin,
+                "can_set_up": access.may(Level.FULL, "setup"),
             }
 
-    @routes.post("/plans", dependencies=[Depends(admin_only)])
+    @routes.post("/plans")
     def add_plan(form: NewPlan, db: WritingPlans) -> dict:
         if (form.template is None) == (form.copy_of is None):
             raise InputError("Choose a setup to start from.")
@@ -197,18 +196,17 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
 
     # Everything else belongs to one plan.
     plan_routes = APIRouter(prefix="/plans/{plan_id}")
-    admin = APIRouter(dependencies=[Depends(admin_only)])
 
-    @admin.post("/rename", status_code=204)
+    @plan_routes.post("/rename", status_code=204)
     def rename_plan(form: PlanName, plan: Writing) -> None:
         plans.rename(plan, form.name)
 
-    @admin.post("/delete", status_code=204)
+    @plan_routes.post("/delete", status_code=204)
     def delete_plan(plan: Writing) -> None:
         plans.delete(plan)
 
     @plan_routes.get("/model")
-    def get_model(plan: Reading, user: SignedIn) -> dict:
+    def get_model(plan: Reading, user: SignedIn, access: Here) -> dict:
         model = plan.load_model()
         names = {item.id: item.name for item in model.accounts.items.values()}
         latest = plan.next_undo(user.id)
@@ -235,7 +233,7 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
             ],
             "undo": latest and latest["note"],
             "is_empty": plan.is_empty(),
-            "can_set_up": user.is_admin,
+            "can_set_up": access.may(Level.FULL, "setup"),
         }
 
     @plan_routes.get("/grid")
@@ -399,10 +397,10 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         return Response(content, media_type=kinds[format], headers={"Content-Disposition": disposition})
 
     @plan_routes.post("/import/read")
-    def read_file(content: Annotated[bytes, Depends(files.uploaded)], plan: Reading, user: SignedIn) -> list[dict]:
+    def read_file(content: Annotated[bytes, Depends(files.uploaded)], plan: Reading, user: SignedIn, access: Here) -> list[dict]:
         """What is in a file, and what each of its lines could become. Nothing is saved."""
         sheets = files.read(content)
-        suggested = imports.suggest(plan.load_model(), sheets, user.is_admin)
+        suggested = imports.suggest(plan.load_model(), sheets, access.may(Level.FULL, "setup"))
         return [
             {
                 "name": sheet.name,
@@ -418,30 +416,32 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         ]
 
     @plan_routes.post("/import")
-    def import_file(form: Import, plan: Writing, user: SignedIn) -> dict:
+    def import_file(form: Import, plan: Writing, user: SignedIn, access: Here) -> dict:
         version = plan.find_version(form.version)
         sheets = [sheet.sheet() for sheet in form.sheets]
         with plan.db.transaction(force_rollback=form.check):
-            return imports.put_in(plan, user.id, version, form.year, sheets, form.choices, user.is_admin)
+            return imports.put_in(plan, user.id, version, form.year, sheets, form.choices, access.may(Level.FULL, "setup"))
 
     @plan_routes.get("/accounting")
     def get_accounting(
         plan: Reading,
-        user: SignedIn,
+        user: SignedIn, access: Here,
         year: Annotated[int, Query(ge=2000, le=2100)],
         first: Annotated[int, Query(ge=1, le=12)],
         last: Annotated[int, Query(ge=1, le=12)],
     ) -> dict:
         """The ledger's accounts, and which line of the plan each one goes to."""
-        return ledger.overview(plan, ledger.Months(year, first, last), user.is_admin)
+        access.need(Level.READ, BOOKS)
+        return ledger.overview(plan, ledger.Months(year, first, last), access.may(Level.FULL, "setup"))
 
     @plan_routes.post("/accounting")
-    def bring_in_actuals(form: FromAccounting, plan: Writing, user: SignedIn) -> dict:
-        if form.close and not user.is_admin:
+    def bring_in_actuals(form: FromAccounting, plan: Writing, user: SignedIn, access: Here) -> dict:
+        access.need(Level.READ, BOOKS)
+        if form.close and not access.may(Level.FULL, "setup"):
             raise HTTPException(403, "Only admins can close months.")
         months = ledger.Months(form.year, form.first, form.last)
         with plan.db.transaction(force_rollback=form.check):
-            report = ledger.bring_in(plan, user.id, months, form.choices, user.is_admin)
+            report = ledger.bring_in(plan, user.id, months, form.choices, access.may(Level.FULL, "setup"))
             if form.close and form.last > plan.closed_months(form.year):
                 plan.close_months(form.year, form.last)
             return report
@@ -461,27 +461,26 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     def delete_scenario(version: int, plan: Writing) -> None:
         setup.delete_scenario(plan, plan.find_version(version))
 
-    @admin.post("/accounts", status_code=204)
+    @plan_routes.post("/accounts", status_code=204)
     def add_account(form: AccountForm, plan: Writing) -> None:
         setup.save_account(plan, None, **form.model_dump())
 
-    @admin.post("/accounts/{account}", status_code=204)
+    @plan_routes.post("/accounts/{account}", status_code=204)
     def save_account(account: int, form: AccountForm, plan: Writing) -> None:
         setup.save_account(plan, account, **form.model_dump())
 
-    @admin.post("/accounts/{account}/delete", status_code=204)
+    @plan_routes.post("/accounts/{account}/delete", status_code=204)
     def delete_account(account: int, plan: Writing) -> None:
         setup.delete_account(plan, account)
 
-    @admin.post("/closed-months", status_code=204)
+    @plan_routes.post("/closed-months", status_code=204)
     def close_months(form: ClosedMonths, plan: Writing) -> None:
         plan.close_months(form.year, form.months)
 
-    @admin.post("/clear", status_code=204)
+    @plan_routes.post("/clear", status_code=204)
     def clear(plan: Writing, user: SignedIn) -> None:
         plan.clear(user.id)
 
-    plan_routes.include_router(admin)
     routes.include_router(plan_routes)
     return routes
 

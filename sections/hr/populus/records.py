@@ -7,7 +7,7 @@ from decimal import Decimal
 from psycopg import Connection
 
 from orinwon.pages import InputError
-from sections.payroll.engine import people
+from sections.payroll.engine import people, retro
 from sections.payroll.engine.people import STATES, Rate, find_employee, load_employees, pay_in_words, rate_on, shown
 from sections.payroll.engine.places import built_in
 
@@ -239,7 +239,8 @@ def _check_hired(db: Connection, before: dict, hired: date) -> None:
         raise InputError(f"{before['name']} has time on {row['day']:%B %-d, %Y}, so the hire date can't be later than that.")
 
 
-def change_pay(db: Connection, user_id: int, id: int, rate: Rate, reason: str) -> None:
+def change_pay(db: Connection, user_id: int, id: int, rate: Rate, reason: str, retro_pay: str = "next", today: date | None = None) -> None:
+    """A change that dates back also pays the difference for time that was paid already."""
     before = find_employee(db, id)
     if not reason.strip():
         raise InputError("Enter a reason, such as Yearly raise.")
@@ -247,8 +248,23 @@ def change_pay(db: Connection, user_id: int, id: int, rate: Rate, reason: str) -
     old = rate_on(before, rate.starts)
     if (old.kind, old.rate) == (rate.kind, rate.rate):
         raise InputError("That is their pay on that day already.")
-    people.change_employee(db, id, {}, rate)
-    people.note(db, user_id, id, "pay", rate.starts, [["Pay", pay_in_words(old), pay_in_words(rate)]], reason)
+    people.change_employee(db, id, {}, rate, late=True)
+    changes, paid = [["Pay", pay_in_words(old), pay_in_words(rate)]], people.paid_through(db, id)
+    if paid and rate.starts <= paid:
+        owed = retro.post(db, user_id, find_employee(db, id), rate.starts, retro_pay, today or date.today())
+        if owed:
+            changes.append(["Retro pay" if owed > 0 else "Pay taken back", "", f"${abs(owed):,.2f}, {retro.WAYS[retro_pay]}"])
+    people.note(db, user_id, id, "pay", rate.starts, changes, reason)
+
+
+def preview_retro(db: Connection, id: int, rate: Rate) -> dict:
+    """What a change of pay would owe for time that was paid already. Nothing is kept."""
+    paid = people.paid_through(db, id)
+    if not paid or rate.starts > paid:
+        return {"periods": [], "total": Decimal(0)}
+    with db.transaction(force_rollback=True):
+        people.change_employee(db, id, {}, rate, late=True)
+        return retro.preview(db, id, rate.starts)
 
 
 def end(db: Connection, user_id: int, id: int, day: date, kind: str, reason: str, may_return: bool) -> None:

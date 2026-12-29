@@ -3,7 +3,7 @@ import { Dialog } from "../budget/Dialog";
 import { Select } from "../budget/Controls";
 import { post } from "../api";
 import { amount } from "./amounts";
-import { Go, useLedger } from "./context";
+import { Go, useLedger, useMay } from "./context";
 import { Head } from "./Parts";
 import { CASH_FLOW, type Account } from "./types";
 
@@ -11,12 +11,12 @@ import { CASH_FLOW, type Account } from "./types";
 export function AccountsView() {
   const { path, basics, reload } = useLedger();
   const [open, setOpen] = useState<{ account?: Account; isDelete?: boolean }>();
-  const canSetUp = basics.can_set_up;
+  const canSetUp = useMay()("full", "accounts");
   return (
     <>
       <Head
         title="Chart of accounts"
-        detail={canSetUp ? "Balances are for all dates." : "Balances are for all dates. Only admins can add or change accounts."}
+        detail={canSetUp ? "Balances are for all dates." : "Balances are for all dates."}
       >
         <Go view="types" className="button button-quiet">
           Account types

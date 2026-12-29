@@ -6,7 +6,8 @@ import { amount, plain } from "../ledger/amounts";
 import { showDay } from "../ledger/days";
 import { Head } from "../ledger/Parts";
 import { useLoaded } from "../useLoaded";
-import { Go, usePay } from "./context";
+import { useRights } from "../rights";
+import { Go, placeOf, usePay } from "./context";
 import { Ask, Check, Downloads, Field, Pick, stamp } from "./Parts";
 import type { LeaveMethod, LeaveOverview, LeaveType, Note, PersonLeave } from "./types";
 
@@ -61,7 +62,7 @@ export function LeaveView() {
         </div>
       )}
       <Head title="Leave types" detail="What can be chosen on a timecard, and how it is earned.">
-        <button type="button" className="button" onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button" onClick={() => setEditing("new")}>
           New leave type
         </button>
       </Head>
@@ -86,7 +87,7 @@ export function LeaveView() {
                 <td className="wrap about">{type.summary}</td>
                 <td>
                   <div className="item-actions">
-                    <button type="button" className="text-button" onClick={() => setEditing(type)}>
+                    <button data-writes type="button" className="text-button" onClick={() => setEditing(type)}>
                       Edit
                     </button>
                     {!type.is_used && (
@@ -410,6 +411,7 @@ export function Histories({ data }: { data: PersonLeave }) {
 /** One employee's leave, which admins adjust. */
 export function LeavePersonView({ id }: { id: string }) {
   const { path, revision, reload } = usePay();
+  const { may } = useRights();
   const { data, error } = useLoaded<PersonLeave>(`${path}/leave/people/${encodeURIComponent(id)}`, revision);
   const [adjusting, setAdjusting] = useState(false);
   if (error) return <p>{explain(error)}</p>;
@@ -427,7 +429,7 @@ export function LeavePersonView({ id }: { id: string }) {
         <Go view="card" params={{ id }} className="button button-quiet">
           Timecard
         </Go>
-        <button type="button" className="button" disabled={data.balances.length === 0} onClick={() => setAdjusting(true)}>
+        <button data-writes type="button" className="button" disabled={data.balances.length === 0} onClick={() => setAdjusting(true)}>
           Adjust balance
         </button>
       </Head>
@@ -439,6 +441,7 @@ export function LeavePersonView({ id }: { id: string }) {
       <Histories data={data} />
       <section className="plan-card">
         <h3>What they get</h3>
+        <fieldset className="plain" disabled={!may("full", placeOf("time", "leave"))}>
         {data.types.map((type) => (
           <Check
             key={type.code}
@@ -447,6 +450,7 @@ export function LeavePersonView({ id }: { id: string }) {
             onChange={(gets) => void post(`${path}/leave/people/${id}/types`, { code: type.code, gets }).then(reload)}
           />
         ))}
+        </fieldset>
       </section>
       <Notes title="Changes" notes={data.notes} />
       {adjusting && <AdjustDialog data={data} onClose={() => setAdjusting(false)} />}

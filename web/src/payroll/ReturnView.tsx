@@ -97,7 +97,7 @@ function FiledButton({ data, from }: { data: Return941 | StateReturn; from: stri
   }
   return (
     <>
-      <button type="button" className="button" onClick={() => setOpen(true)}>
+      <button data-writes type="button" className="button" onClick={() => setOpen(true)}>
         {data.filed ? "Mark correction as filed" : "Mark as filed"}
       </button>
       {open && (

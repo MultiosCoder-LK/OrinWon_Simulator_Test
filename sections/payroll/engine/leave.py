@@ -21,7 +21,7 @@ from . import paytypes, timecards
 from .federal import ZERO
 from .paycheck import CODES, order_of
 from .people import find_employee, load_employees, rate_on, works_on
-from .periods import Settings, days_of, load_settings, period_of
+from .periods import Settings, calendar_on, days_of, every_settings, load_settings, period_of
 
 CENT = Decimal("0.01")
 METHODS = ("hours", "period", "year", "none")
@@ -284,6 +284,8 @@ class Person:
     off: list[tuple[date, str, int]] = field(default_factory=list)
     adjustments: dict[int, list[Event]] = field(default_factory=dict)
     without: set[int] = field(default_factory=set)
+    # By pay period code, for leave that is earned every pay period.
+    settings: dict[int | None, Settings] = field(default_factory=dict)
 
     def worked_in(self, first: date, last: date) -> Decimal:
         """Hours worked. A salary counts as 8 hours each weekday, less the leave on it."""
@@ -343,9 +345,13 @@ def events_of(settings: Settings, person: Person, type: dict, until: date, earne
             found.append(Event(day, "granted", hours, text))
 
     # Pay periods
-    period = period_of(settings, start)
+    settings_on = lambda day: person.settings.get(calendar_on(employee, day), settings)  # noqa: E731
+    changes = [starts for starts, _ in employee.get("calendars", [])]
+    period = period_of(settings_on(start), start)
     while period.first <= end:
-        last = min(period.last, employee["ended"] or period.last)
+        # Another pay period code ends a period early.
+        full = min([period.last, *(day - timedelta(days=1) for day in changes if start < day <= period.last and day > period.first)])
+        last = min(full, employee["ended"] or full)
         rule = rule_on(rules, last)
         if last <= end and rule and rule.method in ("hours", "period"):
             if rule.method == "hours":
@@ -354,10 +360,10 @@ def events_of(settings: Settings, person: Person, type: dict, until: date, earne
                 hours = (worked * hours / rule.per_hours).quantize(CENT, ROUND_CEILING)
             else:
                 hours, text = earned(rule, last, "For the pay period")
-                hours = hours if works_on(employee, period.last) else ZERO
+                hours = hours if works_on(employee, full) else ZERO
             if hours:
                 found.append(Event(last, "earned", hours, text))
-        period = period_of(settings, period.last + timedelta(days=1))
+        period = period_of(settings_on(full + timedelta(days=1)), full + timedelta(days=1))
 
     found.sort(key=lambda event: (event.day, ORDER.index(event.kind)))
     balance, events = ZERO, []
@@ -377,7 +383,8 @@ def events_of(settings: Settings, person: Person, type: dict, until: date, earne
 
 
 def load_people(db: Connection, settings: Settings, employees: Iterable[dict], types: dict[str, dict]) -> dict[int, Person]:
-    people = {employee["id"]: Person(employee) for employee in employees}
+    every = every_settings(db)
+    people = {employee["id"]: Person(employee, settings=every) for employee in employees}
     starts = [type["rules"][0].starts for type in types.values() if type["rules"]]
     if not people or not starts:
         return people

@@ -8,14 +8,14 @@ from psycopg.types.json import Jsonb
 
 from orinwon.pages import InputError
 
-from . import corrections, leave, places, posting
-from .federal import W4, cents, find_year
+from . import corrections, leave, places, posting, retro
+from .federal import W4, cents
 from .paycheck import ADDITIONS, CODES, TIPS_KEPT, Before, Enrollment, Line, LocalTax, Paycheck, kind_of, work_out
 from .people import (
-    check_tip_code, find_employee, load_employees, load_enrollments, load_labor, load_taxes, person_of, rate_on, taxes_for, w4_of, works_in, works_on,
+    check_tip_code, find_employee, load_employees, load_enrollments, load_labor, load_taxes, person_of, rate_on, taxes_for, w4_of, works_on,
 )  # fmt: skip
-from .periods import Period, Settings, check_first, days_of, load_settings
-from .timecards import find_export, is_hourly, time_lines
+from .periods import Period, Settings, calendar_on, check_first, days_of, every_settings, is_on, load_settings
+from .timecards import find_export, is_hourly, is_paid_in, time_lines
 
 ZERO = Decimal(0)
 FIRST_NUMBER = 1001
@@ -39,34 +39,38 @@ def _find_draft(db: Connection, id: int) -> dict:
     return run
 
 
-def start(db: Connection, user_id: int, kind: str, first: date | None, pay_day: date) -> int:
-    find_year(pay_day.year)
+def start(
+    db: Connection, user_id: int | None, kind: str, first: date | None, pay_day: date, calendar_id: int | None = None
+) -> int:  # fmt: skip
+    places.find_year(db, pay_day.year)
     last = first
     if kind == "regular":
         if not first:
             raise InputError("Choose a pay period.")
-        last = check_first(load_settings(db), first).last
+        settings = load_settings(db, calendar_id)
+        calendar_id, last = settings.calendar_id, check_first(settings, first).last
         same = db.execute(
-            "SELECT number FROM pay_runs WHERE kind = 'regular' AND first = %s AND status <> 'voided'", (first,)
+            "SELECT number FROM pay_runs WHERE kind = 'regular' AND calendar_id = %s AND first = %s AND status <> 'voided'",
+            (calendar_id, first),
         ).fetchone()
         if same:
             raise InputError(f"PR{same['number']} is for that pay period already.")
         if pay_day < first:
             raise InputError("The pay day can't be before the pay period.")
     else:
-        first = last = pay_day
+        first, last, calendar_id = pay_day, pay_day, None
     return db.execute(
         """
-        INSERT INTO pay_runs (number, kind, first, last, pay_day, user_id)
-        VALUES ((SELECT coalesce(max(number) + 1, %s) FROM pay_runs), %s, %s, %s, %s, %s) RETURNING id
+        INSERT INTO pay_runs (number, kind, first, last, pay_day, user_id, calendar_id)
+        VALUES ((SELECT coalesce(max(number) + 1, %s) FROM pay_runs), %s, %s, %s, %s, %s, %s) RETURNING id
         """,
-        (FIRST_NUMBER, kind, first, last, pay_day, user_id),
+        (FIRST_NUMBER, kind, first, last, pay_day, user_id, calendar_id),
     ).fetchone()["id"]
 
 
 def set_pay_day(db: Connection, id: int, pay_day: date) -> None:
     run = _find_draft(db, id)
-    find_year(pay_day.year)
+    places.find_year(db, pay_day.year)
     if run["kind"] == "extra":
         db.execute("UPDATE pay_runs SET pay_day = %s, first = %s, last = %s WHERE id = %s", (pay_day, pay_day, pay_day, id))
     elif pay_day < run["first"]:
@@ -81,7 +85,7 @@ def delete(db: Connection, id: int) -> None:
 
 
 def add(db: Connection, id: int, employee_id: int, code: str, amount: Decimal, memo: str, tip_code: str = "") -> None:
-    _find_draft(db, id)
+    run = _find_draft(db, id)
     employee = find_employee(db, employee_id)
     if code not in ADDITIONS:
         raise InputError("Choose what to add.")
@@ -112,7 +116,7 @@ def leave_out(db: Connection, id: int, employee_id: int, out: bool) -> None:
 # Working it out
 
 
-def _unpaid_leave(db: Connection, run: dict) -> dict[tuple[int, date], int]:
+def unpaid_leave(db: Connection, run: dict) -> dict[tuple[int, date], int]:
     """Minutes of unpaid leave by employee and day."""
     rows = db.execute(
         """
@@ -124,7 +128,7 @@ def _unpaid_leave(db: Connection, run: dict) -> dict[tuple[int, date], int]:
     return {(row["employee_id"], row["day"]): row["minutes"] for row in rows}
 
 
-def _salary(settings: Settings, employee: dict, run: dict, unpaid: dict[tuple[int, date], int]) -> Line | None:
+def salary_line(settings: Settings, employee: dict, run: dict, unpaid: dict[tuple[int, date], int]) -> Line | None:
     """A period's share of a year's salary. Someone who starts or leaves halfway gets their weekdays.
 
     A day of unpaid leave is 8 hours.
@@ -134,7 +138,7 @@ def _salary(settings: Settings, employee: dict, run: dict, unpaid: dict[tuple[in
     earned = ZERO
     for day in weekdays:
         rate = rate_on(employee, day)
-        if works_on(employee, day) and rate.kind == "salary":
+        if works_on(employee, day) and is_on(employee, settings, day) and rate.kind == "salary":
             off = min(unpaid.get((employee["id"], day), 0), leave.SALARY_DAY)
             yearly.append(rate.rate)
             earned += rate.rate * (leave.SALARY_DAY - off) / leave.SALARY_DAY
@@ -195,32 +199,47 @@ def work_out_check(
     def local(**wages: Decimal) -> tuple[list[Line], list[str]]:
         return places.work_out(figures, person, per_year, places.Wages(**wages), before, month, regular)
 
-    return work_out(find_year(figures.day.year), per_year, w4, pay, enrollments, taxes, before, regular, local)
+    return work_out(figures.federal, per_year, w4, pay, enrollments, taxes, before, regular, local)
 
 
 def draft_checks(db: Connection, run: dict) -> tuple[dict[int, Paycheck], list[int]]:
     """Everyone's paycheck as it would be now, and the exported time that they pay."""
-    settings = load_settings(db)
-    employees = load_employees(db)
-    enrollments, taxes = load_enrollments(db, run["pay_day"], settings.per_year), load_taxes(db)
-    names, unpaid = leave.pay_names(db), _unpaid_leave(db, run)
+    every, settings = every_settings(db), load_settings(db, run["calendar_id"])
+    employees, taxes = load_employees(db), load_taxes(db)
+    names, unpaid = leave.pay_names(db), unpaid_leave(db, run)
     before = totals_before(db, run["pay_day"].year)
     out = {row["employee_id"] for row in db.execute("SELECT employee_id FROM pay_left_out WHERE run_id = %s", (run["id"],))}
     pay: dict[int, list[Line]] = {}
     time_ids = []
-    if run["kind"] == "regular":
+    late: list[dict] = []
+    if run["kind"] == "extra":
+        late = db.execute(
+            """
+            SELECT pay_export_lines.*, first, last FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id
+            WHERE run_id IS NULL AND separate_run = %s ORDER BY first, pay_export_lines.id
+            """,
+            (run["id"],),
+        ).fetchall()
+    else:
         for row in db.execute(
             """
-            SELECT pay_export_lines.*, first, last, correction
+            SELECT pay_export_lines.*, first, last, correction, retro
             FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id
             -- Time of an earlier period belongs to that period's own run. Once that is finished, what it left out comes here.
-            WHERE run_id IS NULL AND (first = %(first)s OR first < %(first)s AND EXISTS (
-                SELECT FROM pay_runs WHERE kind = 'regular' AND status = 'final' AND pay_runs.first = pay_exports.first
-            )) ORDER BY first, pay_export_lines.id
+            WHERE run_id IS NULL AND separate_run IS NULL AND (
+                calendar_id = %(calendar_id)s AND first = %(first)s
+                OR first < %(first)s AND pay_calendar_on(employee_id, %(first)s) = %(calendar_id)s AND EXISTS (
+                    SELECT FROM pay_runs WHERE kind = 'regular' AND status = 'final'
+                    AND pay_runs.first = pay_exports.first AND pay_runs.calendar_id = pay_exports.calendar_id
+                )
+            ) ORDER BY first, pay_export_lines.id
             """,
             run,
         ):
             if row["employee_id"] in out:
+                continue
+            if row["retro"]:
+                late.append(row)
                 continue
             time_ids.append(row["id"])
             code, name = kind_of(row["code"]), names.get(row["code"], "Leave")
@@ -233,10 +252,14 @@ def draft_checks(db: Connection, run: dict) -> tuple[dict[int, Paycheck], list[i
             )  # fmt: skip
             pay.setdefault(row["employee_id"], []).append(line)
         for employee in employees.values():
-            if employee["id"] not in out and works_in(employee, run["first"], run["last"]):
-                line = _salary(settings, employee, run, unpaid)
+            if employee["id"] not in out:
+                line = salary_line(settings, employee, run, unpaid)
                 if line:
                     pay.setdefault(employee["id"], []).append(line)
+    late = [row for row in late if row["employee_id"] not in out]
+    time_ids += [row["id"] for row in late]
+    for id, line in retro.lines_of(late):
+        pay.setdefault(id, []).append(line)
     for row in db.execute("SELECT * FROM pay_additions WHERE run_id = %s ORDER BY id", (run["id"],)):
         if row["employee_id"] in out:
             continue
@@ -250,10 +273,14 @@ def draft_checks(db: Connection, run: dict) -> tuple[dict[int, Paycheck], list[i
     figures = places.Figures(db, pay_day, sum(works_on(employee, pay_day) for employee in employees.values()))
     months = months_before(db, pay_day)
 
+    # How often someone is paid decides their taxes and what benefits cost, so it comes from their own pay period code.
+    per_year = {id: (every[calendar_on(employees[id], pay_day)] if run["kind"] == "extra" else settings).per_year for id in pay}
+    enrolled = {times: load_enrollments(db, pay_day, times) for times in set(per_year.values())}
+
     def check_of(id: int) -> Paycheck:
         employee = employees[id]
         return work_out_check(
-            figures, settings.per_year, w4_of(employee), person_of(employee, pay_day), pay[id], enrollments.get(id, []),
+            figures, per_year[id], w4_of(employee), person_of(employee, pay_day), pay[id], enrolled[per_year[id]].get(id, []),
             taxes_for(taxes, employee["state"], pay_day.year), before.get(id, {}), months.get(id, places.Month()), regular,
         )  # fmt: skip
 
@@ -285,8 +312,9 @@ def problems_of(db: Connection, run: dict, checks: dict[int, Paycheck]) -> list[
     employees = load_employees(db)
     if not checks:
         problems.append("There is nobody to pay yet.")
-    if run["kind"] == "regular" and not find_export(db, run["first"]):
-        lines = time_lines(db, load_settings(db), Period(run["first"], run["last"], run["pay_day"]))
+    settings = load_settings(db, run["calendar_id"])
+    if run["kind"] == "regular" and not find_export(db, settings, run["first"]):
+        lines = time_lines(db, settings, Period(run["first"], run["last"], run["pay_day"]))
         if any(line.amount for line in lines):
             problems.append("The time of this pay period isn't exported yet. Do that in Timekeeping first.")
     for id, check in checks.items():
@@ -299,26 +327,30 @@ def time_notes(db: Connection, run: dict) -> list[str]:
     if run["kind"] != "regular":
         return []
     notes = []
-    export = find_export(db, run["first"])
-    span = run["first"], run["last"]
-    if not export and any(works_in(employee, *span) and is_hourly(employee, *span) for employee in load_employees(db).values()):
+    settings = load_settings(db, run["calendar_id"])
+    export = find_export(db, settings, run["first"])
+    span, period = (run["first"], run["last"]), Period(run["first"], run["last"], run["pay_day"])
+    if not export and any(is_paid_in(employee, settings, period) and is_hourly(employee, *span) for employee in load_employees(db).values()):
         notes.append("No hours are exported for this pay period, so only salaries, corrections and what you add are paid.")
     for other in db.execute(
         """
         SELECT DISTINCT number FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id
-        JOIN pay_runs ON pay_runs.id = run_id WHERE pay_exports.first = %s ORDER BY number
+        JOIN pay_runs ON pay_runs.id = run_id
+        WHERE pay_exports.calendar_id = %(calendar_id)s AND pay_exports.first = %(first)s AND NOT retro ORDER BY number
         """,
-        (run["first"],),
+        run,
     ):
         notes.append(f"Hours of this pay period were paid with PR{other['number']}. To pay them here, void that run.")
     for period in db.execute(
         """
         SELECT DISTINCT pay_exports.first, pay_exports.last, number
         FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id
-        LEFT JOIN pay_runs ON pay_runs.first = pay_exports.first AND kind = 'regular' AND status <> 'voided'
-        WHERE run_id IS NULL AND pay_exports.first < %s AND status IS DISTINCT FROM 'final' ORDER BY pay_exports.first
+        LEFT JOIN pay_runs ON pay_runs.first = pay_exports.first AND pay_runs.calendar_id = pay_exports.calendar_id
+            AND kind = 'regular' AND status <> 'voided'
+        WHERE run_id IS NULL AND NOT retro AND pay_exports.calendar_id = %(calendar_id)s AND pay_exports.first < %(first)s
+              AND status IS DISTINCT FROM 'final' ORDER BY pay_exports.first
         """,
-        (run["first"],),
+        run,
     ):
         what = f"PR{period['number']} pays them." if period["number"] else "Start payroll for that period to pay them."
         notes.append(f"The hours of {posting.span(period['first'], period['last'])} aren't paid yet. {what}")
@@ -372,7 +404,7 @@ def finish(db: Connection, user_id: int, id: int) -> dict:
     balances: dict[int, list[dict]] = {}
     if run["kind"] == "regular":
         paid = [employee for employee in load_employees(db).values() if employee["id"] in checks]
-        balances = leave.on_statement(db, load_settings(db), paid, run["first"], run["last"])
+        balances = leave.on_statement(db, load_settings(db, run["calendar_id"]), paid, run["first"], run["last"])
     for employee_id, check in checks.items():
         check_id = db.execute(
             "INSERT INTO pay_checks (run_id, employee_id, gross, net, leave) VALUES (%s, %s, %s, %s, %s) RETURNING id",
@@ -419,6 +451,11 @@ def void(db: Connection, user_id: int, id: int) -> None:
         raise InputError(f"Taxes of later pay runs build on this one. Void PR{later['number']} first.")
     posting.undo(db, user_id, run["transaction_id"], "payroll")
     db.execute("UPDATE pay_export_lines SET run_id = NULL WHERE run_id = %s", (id,))
+    # Retro pay that had its own check goes to the next regular one, unless an admin chooses again.
+    db.execute("UPDATE pay_exports SET separate_run = NULL WHERE separate_run = %s", (id,))
+    if run["kind"] == "regular":
+        # Once this period is paid again, it is at the new salaries.
+        corrections.take_back_retro(db, user_id, load_settings(db, run["calendar_id"]), run["first"], "salary")
     db.execute("UPDATE pay_runs SET status = 'voided' WHERE id = %s", (id,))
 
 
@@ -441,7 +478,7 @@ def sums(check: Paycheck) -> dict[str, Decimal]:
 def shown(db: Connection, run: dict) -> dict:
     return {
         "id": run["id"], "label": label(run), "kind": run["kind"], "first": run["first"], "last": run["last"],
-        "pay_day": run["pay_day"], "status": run["status"], "entry": posting.entry_of(db, run["transaction_id"]),
+        "pay_day": run["pay_day"], "status": run["status"], "calendar_id": run["calendar_id"], "entry": posting.entry_of(db, run["transaction_id"]),
     }  # fmt: skip
 
 

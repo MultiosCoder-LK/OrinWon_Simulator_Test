@@ -3,6 +3,7 @@ import { post } from "../api";
 import { useView } from "../ledger/context";
 import { Head } from "../ledger/Parts";
 import { Go, usePay } from "../payroll/context";
+import { Pick } from "../payroll/Parts";
 import { useSubmit } from "../useSubmit";
 import { JobFields, PayFields, PersonalFields, sendJob, sendPersonal, startJob, startPersonal } from "./forms";
 
@@ -13,6 +14,8 @@ export function HireView() {
   const [personal, setPersonal] = useState(() => startPersonal());
   const [job, setJob] = useState(() => startJob({ labor: basics.labor.find((row) => row.active)?.id, today: basics.today }));
   const [pay, setPay] = useState({ kind: "hourly", rate: "" });
+  const codes = basics.calendars.filter((row) => row.active);
+  const [calendar, setCalendar] = useState(codes[0]!.id);
   const { busy, error, submit } = useSubmit();
   if (basics.labor.length === 0)
     return (
@@ -26,7 +29,7 @@ export function HireView() {
       onSubmit={(event) => {
         event.preventDefault();
         void submit(async () => {
-          const { id } = await post<{ id: number }>(`${path}/people`, { personal: sendPersonal(personal), job: sendJob(job), pay });
+          const { id } = await post<{ id: number }>(`${path}/people`, { personal: sendPersonal(personal), job: sendJob(job), pay, calendar });
           reload();
           view.go("person", { id }, true);
         });
@@ -45,6 +48,13 @@ export function HireView() {
         <h3>Pay</h3>
         <div className="fields">
           <PayFields typed={pay} change={(changes) => setPay({ ...pay, ...changes })} />
+          <Pick label="Pay period code" value={calendar} onChange={(id) => setCalendar(Number(id))}>
+            {codes.map((row) => (
+              <option key={row.id} value={row.id}>
+                {row.code} {row.name}
+              </option>
+            ))}
+          </Pick>
         </div>
         <p className="hint">Payroll withholds as for a single person until their Form W-4 is entered there.</p>
       </section>
@@ -52,7 +62,7 @@ export function HireView() {
         {error}
       </p>
       <div>
-        <button className="button" disabled={busy}>
+        <button data-writes className="button" disabled={busy}>
           Hire
         </button>
       </div>

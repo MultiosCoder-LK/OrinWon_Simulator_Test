@@ -1,10 +1,11 @@
-import { useState } from "react";
-import { post } from "../api";
+import { useEffect, useState } from "react";
+import { explain, post } from "../api";
 import { Dialog } from "../budget/Dialog";
-import { plain } from "../ledger/amounts";
+import { amount, plain } from "../ledger/amounts";
+import { showDay } from "../ledger/days";
 import { usePay } from "../payroll/context";
 import { NumberField } from "../payroll/Numbers";
-import { Check, Field, LaborOptions, Lines, Pick } from "../payroll/Parts";
+import { Check, Field, LaborOptions, Lines, Pick, span } from "../payroll/Parts";
 import { useLoaded } from "../useLoaded";
 import { useChoices } from "./PopulusPage";
 import type { Person, Setup } from "./types";
@@ -335,8 +336,9 @@ export function PayFields({ typed, change }: { typed: PayForm; change: (changes:
 export function PayDialog({ person, onClose }: { person: Person; onClose: () => void }) {
   const { path, basics, reload } = usePay();
   const now = person.rates.find((rate) => rate.starts <= basics.today) ?? person.rates.at(-1)!;
-  const [typed, setTyped] = useState({ kind: now.kind as string, rate: String(now.rate), starts: "", reason: "" });
+  const [typed, setTyped] = useState({ kind: now.kind as string, rate: String(now.rate), starts: "", reason: "", retro: "next" });
   const change = (changes: Partial<typeof typed>) => setTyped({ ...typed, ...changes });
+  const late = person.paid_through !== null && typed.starts !== "" && typed.starts <= person.paid_through;
   const { least, most, code } = person.grade ?? {};
   return (
     <Dialog
@@ -356,12 +358,74 @@ export function PayDialog({ person, onClose }: { person: Person; onClose: () => 
         label="New pay starts on"
         type="date"
         required
-        hint="Payroll uses it from this day on. It has to be after the last time that was exported."
+        hint={person.paid_through ? `Paid through ${showDay(person.paid_through)}. An earlier date adds retro pay.` : "Payroll uses it from this day on."}
         value={typed.starts}
         onChange={(starts) => change({ starts })}
       />
+      {late && <Retro path={`${path}/people/${person.id}/pay/preview`} typed={typed} onChoose={(retro) => change({ retro })} />}
       <Field label="Reason" required placeholder="Yearly raise" value={typed.reason} onChange={(reason) => change({ reason })} />
     </Dialog>
+  );
+}
+
+/** What a change that dates back owes for time that was paid already, and which check pays it. */
+function Retro({ path, typed, onChoose }: { path: string; typed: PayForm & { starts: string; retro: string }; onChoose: (how: string) => void }) {
+  const [found, setFound] = useState<{ periods: { first: string; last: string; amount: number }[]; total: number }>();
+  const [problem, setProblem] = useState("");
+  const { kind, rate, starts } = typed;
+  useEffect(() => {
+    let current = true;
+    // Wait until the typing pauses.
+    const timer = setTimeout(() => {
+      post<NonNullable<typeof found>>(path, { kind, rate, starts }).then(
+        (data) => {
+          if (!current) return;
+          setFound(data);
+          setProblem("");
+        },
+        (error: Error) => {
+          if (!current) return;
+          setFound(undefined);
+          setProblem(explain(error));
+        },
+      );
+    }, 400);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
+  }, [path, kind, rate, starts]);
+  if (problem) return <p className="error">{problem}</p>;
+  if (!found) return <p className="hint">Working out the retro pay…</p>;
+  if (found.periods.length === 0) return <p className="hint">This makes no difference to what was paid.</p>;
+  return (
+    <section className="plan-card">
+      <h3>{found.total >= 0 ? "Retro pay" : "Paid too much"}</h3>
+      <div className="table-frame list">
+        <table>
+          <tbody>
+            {found.periods.map((period) => (
+              <tr key={period.first}>
+                <td>{span(period)}</td>
+                <td className="number">{amount(period.amount)}</td>
+              </tr>
+            ))}
+            <tr className="total">
+              <td>Total before taxes</td>
+              <td className="number">{amount(found.total)}</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      {found.total > 0 ? (
+        <Pick label="Pay it with" value={typed.retro} onChange={onChoose}>
+          <option value="next">The next regular paycheck, on its own line</option>
+          <option value="separate">A separate check</option>
+        </Pick>
+      ) : (
+        <p className="hint">The next regular paycheck takes it off.</p>
+      )}
+    </section>
   );
 }
 

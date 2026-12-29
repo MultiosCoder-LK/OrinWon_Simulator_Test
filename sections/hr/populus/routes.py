@@ -20,7 +20,7 @@ from orinwon.accounts import User
 from orinwon.pages import InputError
 from sections.accounting.ledger import books, files
 from sections.accounting.ledger.routes import download, names_for, tidy
-from sections.payroll.engine import numbers, people
+from sections.payroll.engine import calendars, numbers, people
 from sections.payroll.engine.people import Rate
 from sections.payroll.engine.routes import make_routes as payroll_routes
 from sections.payroll.engine.routes import read_limit, read_positive
@@ -80,6 +80,8 @@ class HireForm(BaseModel):
     personal: PersonalForm
     job: JobForm
     pay: PayForm
+    # The pay period code. Without one, the first.
+    calendar: int | None = None
 
 
 class JobChangeForm(JobForm):
@@ -90,6 +92,8 @@ class JobChangeForm(JobForm):
 class PayChangeForm(PayForm):
     starts: date
     reason: Name = ""
+    # How the difference for time that was paid already is paid.
+    retro: Literal["next", "separate"] = "next"
 
 
 class EndForm(BaseModel):
@@ -203,15 +207,10 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
             books.lock(db)
             yield db
 
-    def admin_only(user: SignedIn) -> None:
-        if not user.is_admin:
-            raise HTTPException(403, "Only admins can see and change other people's records.")
-
     Reading = Annotated[Connection, Depends(reading, scope="function")]
     Writing = Annotated[Connection, Depends(writing, scope="function")]
     Content = Annotated[bytes, Depends(uploaded)]
     About = Annotated[DocumentForm, Depends(about_file)]
-    admin = APIRouter(dependencies=[Depends(admin_only)])
 
     def logins(user: User, request: Request) -> dict[int, str]:
         return names_for(user, request)
@@ -251,15 +250,15 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
 
     # Everyone
 
-    @admin.get("/overview")
+    @routes.get("/overview")
     def get_overview(db: Reading, response: Response) -> dict:
         return private(views.overview(db, date.today()), response)
 
-    @admin.get("/people")
+    @routes.get("/people")
     def list_people(db: Reading, response: Response) -> list[dict]:
         return private(views.directory(db, date.today()), response)
 
-    @admin.get("/people/file")
+    @routes.get("/people/file")
     def people_file(db: Reading, format: Format = "xlsx") -> Response:
         today = date.today()
         header, rows = views.table(db, today)
@@ -272,7 +271,7 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    @admin.get("/people/{id}")
+    @routes.get("/people/{id}")
     def get_person(id: int, db: Reading, user: SignedIn, request: Request, response: Response) -> dict:
         found = views.person(db, id, date.today(), names_for(user, request))
         if not found:
@@ -284,68 +283,74 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         taken = {row["user_id"] for row in db.execute("SELECT user_id FROM pay_employees WHERE user_id IS NOT NULL AND id <> %s", (id,))}
         return [{"id": login, "name": name} for login, name in logins(user, request).items() if login not in taken]
 
-    @admin.post("/people")
+    @routes.post("/people")
     def hire(form: HireForm, db: Writing, user: SignedIn, request: Request) -> dict:
         personal = form.personal.model_dump(exclude={"ssn"})
         rate = read_rate(form.pay, form.job.hired)
         id = records.hire(db, user.id, personal, read_job(form.job), rate, date.today(), logins(user, request))
         numbers.save(db, request.app.state.vault, id, form.personal.ssn)
+        if form.calendar:
+            calendars.assign(db, user.id, form.calendar, [id], None, date.today())
         return {"id": id}
 
-    @admin.post("/people/{id}/personal", status_code=204)
+    @routes.post("/people/{id}/personal", status_code=204)
     def change_personal(id: int, form: PersonalForm, db: Writing, user: SignedIn, request: Request) -> None:
         numbers.save(db, request.app.state.vault, id, form.ssn)
         details = form.model_dump(exclude={"ssn"})
         records.change_personal(db, user.id, id, details, bool(form.ssn.strip()), date.today(), logins(user, request))
 
-    @admin.post("/people/{id}/job", status_code=204)
+    @routes.post("/people/{id}/job", status_code=204)
     def change_job(id: int, form: JobChangeForm, db: Writing, user: SignedIn, request: Request) -> None:
         records.change_job(db, user.id, id, read_job(form), form.starts, form.reason, logins(user, request))
 
-    @admin.post("/people/{id}/pay", status_code=204)
+    @routes.post("/people/{id}/pay", status_code=204)
     def change_pay(id: int, form: PayChangeForm, db: Writing, user: SignedIn) -> None:
-        records.change_pay(db, user.id, id, read_rate(form, form.starts), form.reason)
+        records.change_pay(db, user.id, id, read_rate(form, form.starts), form.reason, form.retro)
 
-    @admin.post("/people/{id}/end", status_code=204)
+    @routes.post("/people/{id}/pay/preview")
+    def preview_pay(id: int, form: PayChangeForm, db: Writing) -> dict:
+        return tidy(records.preview_retro(db, id, read_rate(form, form.starts)))
+
+    @routes.post("/people/{id}/end", status_code=204)
     def end(id: int, form: EndForm, db: Writing, user: SignedIn) -> None:
         records.end(db, user.id, id, form.day, form.kind, form.reason, form.may_return)
 
-    @admin.post("/people/{id}/end/take-back", status_code=204)
+    @routes.post("/people/{id}/end/take-back", status_code=204)
     def take_back_end(id: int, db: Writing, user: SignedIn) -> None:
         records.take_back_end(db, user.id, id, date.today())
 
-    @admin.post("/people/{id}/delete", status_code=204)
+    @routes.post("/people/{id}/delete", status_code=204)
     def delete_person(id: int, db: Writing) -> None:
         people.delete_employee(db, id)
 
-    @admin.post("/people/{id}/contacts", status_code=204)
+    @routes.post("/people/{id}/contacts", status_code=204)
     def add_contact(id: int, form: ContactForm, db: Writing, user: SignedIn) -> None:
         records.add_contact(db, user.id, id, form.model_dump(), date.today())
 
-    @admin.post("/people/{id}/contacts/{contact}/delete", status_code=204)
+    @routes.post("/people/{id}/contacts/{contact}/delete", status_code=204)
     def delete_contact(id: int, contact: int, db: Writing, user: SignedIn) -> None:
         records.remove(db, user.id, id, "hr_contacts", contact, date.today())
 
-    @admin.post("/people/{id}/credentials", status_code=204)
+    @routes.post("/people/{id}/credentials", status_code=204)
     def add_credential(id: int, form: CredentialForm, db: Writing, user: SignedIn) -> None:
         records.add_credential(db, user.id, id, form.model_dump(), date.today())
 
-    @admin.post("/people/{id}/credentials/{credential}/delete", status_code=204)
+    @routes.post("/people/{id}/credentials/{credential}/delete", status_code=204)
     def delete_credential(id: int, credential: int, db: Writing, user: SignedIn) -> None:
         records.remove(db, user.id, id, "hr_credentials", credential, date.today())
 
     # Tax forms and other files
 
-    @admin.post("/people/{id}/documents")
+    @routes.post("/people/{id}/documents")
     def add_document(id: int, about: About, content: Content, db: Writing, user: SignedIn, request: Request) -> dict:
         vault = request.app.state.vault
         return {"id": documents.add(db, vault, user.id, id, about.kind, about.name, content, about.signed, about.shared, date.today())}
 
-    @admin.get("/people/{id}/documents/{document}/file")
+    @routes.get("/people/{id}/documents/{document}/file")
     def get_document(id: int, document: int, db: Writing, user: SignedIn, request: Request) -> Response:
         return send_file(*documents.open_file(db, request.app.state.vault, user.id, id, document, date.today()))
 
-    @admin.post("/people/{id}/documents/{document}/delete", status_code=204)
+    @routes.post("/people/{id}/documents/{document}/delete", status_code=204)
     def delete_document(id: int, document: int, form: ReasonForm, db: Writing, user: SignedIn) -> None:
         documents.delete(db, user.id, id, document, form.reason, date.today())
 
@@ -358,38 +363,37 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     def agreement(form: AgreementForm) -> dict:
         return form.model_dump() | {"welfare": read_limit(form.welfare, "Health and welfare")}
 
-    @admin.get("/setup")
+    @routes.get("/setup")
     def get_setup(db: Reading) -> dict:
         return tidy({which: list(lists.load(db, which).values()) for which in lists.LISTS})
 
-    @admin.post("/setup/locations")
+    @routes.post("/setup/locations")
     def add_location(form: LocationForm, db: Writing) -> dict:
         return {"id": lists.save(db, "locations", None, form.model_dump())}
 
-    @admin.post("/setup/locations/{id}")
+    @routes.post("/setup/locations/{id}")
     def change_location(id: int, form: LocationForm, db: Writing) -> dict:
         return {"id": lists.save(db, "locations", id, form.model_dump())}
 
-    @admin.post("/setup/grades")
+    @routes.post("/setup/grades")
     def add_grade(form: GradeForm, db: Writing) -> dict:
         return {"id": lists.save(db, "grades", None, pay_range(form))}
 
-    @admin.post("/setup/grades/{id}")
+    @routes.post("/setup/grades/{id}")
     def change_grade(id: int, form: GradeForm, db: Writing) -> dict:
         return {"id": lists.save(db, "grades", id, pay_range(form))}
 
-    @admin.post("/setup/agreements")
+    @routes.post("/setup/agreements")
     def add_agreement(form: AgreementForm, db: Writing) -> dict:
         return {"id": lists.save(db, "agreements", None, agreement(form))}
 
-    @admin.post("/setup/agreements/{id}")
+    @routes.post("/setup/agreements/{id}")
     def change_agreement(id: int, form: AgreementForm, db: Writing) -> dict:
         return {"id": lists.save(db, "agreements", id, agreement(form))}
 
-    @admin.post("/setup/{which}/{id}/delete", status_code=204)
+    @routes.post("/setup/{which}/{id}/delete", status_code=204)
     def delete_from_setup(which: Literal[tuple(lists.LISTS)], id: int, db: Writing) -> None:
         lists.delete(db, which, id)
 
-    routes.include_router(admin)
     routes.include_router(payroll_routes(pool, signed_in))
     return routes

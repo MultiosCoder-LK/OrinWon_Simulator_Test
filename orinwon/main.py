@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from pathlib import Path
 from typing import Annotated
 
@@ -7,6 +8,7 @@ from fastapi.staticfiles import StaticFiles
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from .access import Access, Groups, Level
 from .accounts import SESSION_DAYS, AccountError, Accounts, User
 from .config import Config
 from .mail import MailError
@@ -37,12 +39,23 @@ class Username(BaseModel):
     username: Short
 
 
+class GroupForm(BaseModel):
+    name: Short
+    summary: Short = ""
+    access: Annotated[dict[Short, Short], Field(max_length=1000)]
+    members: Annotated[list[Short], Field(max_length=10_000)]
+
+
 def create_app(config: Config, accounts: Accounts, sections: dict[str, Section], pool: ConnectionPool) -> FastAPI:
     app = FastAPI(title="OrinWon", docs_url=None, redoc_url=None, openapi_url=None)
     # For pages that show who did something.
     app.state.accounts = accounts
     # For pages that keep something encrypted.
     app.state.vault = accounts.vault
+    # Where payroll finds published tax figures.
+    app.state.tax_data = config.tax_data
+
+    groups = Groups(pool, sections)
 
     def signed_in(token: SessionCookie = None) -> User:
         user = accounts.signed_in(token)
@@ -51,6 +64,11 @@ def create_app(config: Config, accounts: Accounts, sections: dict[str, Section],
         return user
 
     SignedIn = Annotated[User, Depends(signed_in)]
+
+    def access_of(user: SignedIn) -> Access:
+        return groups.access_of(user)
+
+    Accessing = Annotated[Access, Depends(access_of)]
 
     def admin_only(user: SignedIn) -> None:
         if not user.is_admin:
@@ -123,51 +141,86 @@ def create_app(config: Config, accounts: Accounts, sections: dict[str, Section],
 
     app.include_router(admin)
 
+    group_routes = APIRouter(prefix="/api/admin/groups", dependencies=[Depends(admin_only)])
+
+    @group_routes.get("")
+    def list_groups() -> dict:
+        return groups.everything(accounts.everyone())
+
+    @group_routes.post("")
+    def add_group(form: GroupForm) -> dict:
+        return {"id": groups.save(None, **form.model_dump())}
+
+    @group_routes.post("/{group_id}")
+    def save_group(group_id: int, form: GroupForm) -> dict:
+        return {"id": groups.save(group_id, **form.model_dump())}
+
+    @group_routes.post("/{group_id}/delete", status_code=204)
+    def delete_group(group_id: int) -> None:
+        groups.delete(group_id)
+
+    app.include_router(group_routes)
+
     # Sections and their pages, for people who are logged in
 
     private = APIRouter(prefix="/api/sections", dependencies=[Depends(signed_in)])
 
     @private.get("")
-    def list_sections() -> list[dict]:
-        return [
-            {
-                "slug": slug,
-                "name": section.name,
-                "summary": section.summary,
-                "icon": section.icon,
-                "pages": [
-                    {
-                        "slug": page.slug,
-                        "name": page.name,
-                        "summary": page.summary,
-                        "tags": page.tags,
-                        "ready": page.ready,
-                        "screen": page.screen,
-                    }
-                    for page in section.pages.values()
-                ],
-            }
-            for slug, section in sections.items()
-        ]
+    def list_sections(access: Accessing) -> list[dict]:
+        """What this person can open, and how much they can do there."""
+        found = []
+        for slug, section in sections.items():
+            allowed = [(page, access.page(slug, page)) for page in section.pages.values()]
+            pages = [
+                {
+                    "slug": page.slug,
+                    "name": page.name,
+                    "summary": page.summary,
+                    "tags": page.tags,
+                    "ready": page.ready,
+                    "screen": page.screen,
+                    "level": here.level().name.lower(),
+                    "areas": {area: here.level(area).name.lower() for area in page.areas},
+                }
+                for page, here in allowed
+                if here.best() > Level.NONE
+            ]
+            if pages or (not section.pages and access.level(slug) > Level.NONE):
+                details = {"slug": slug, "name": section.name, "summary": section.summary, "icon": section.icon}
+                found.append(details | {"pages": pages})
+        return found
 
-    def find_page(section: str, page: str) -> Page:
+    def find_page(section: str, page: str, access: Access) -> Page:
         found = sections[section].pages.get(page) if section in sections else None
         if found is None or found.run is None:
             raise HTTPException(404, "There's no page here.")
+        # Running one changes nothing, so reading is enough.
+        access.page(section, found).need(Level.READ)
         return found
 
     @private.get("/{section}/{page}")
-    def get_fields(section: str, page: str) -> list[dict]:
-        return [{"name": name} | item.describe() for name, item in find_page(section, page).fields.items()]
+    def get_fields(section: str, page: str, access: Accessing) -> list[dict]:
+        return [{"name": name} | item.describe() for name, item in find_page(section, page, access).fields.items()]
 
     @private.post("/{section}/{page}")
-    def run_page(section: str, page: str, typed: dict[str, str]) -> list[dict]:
-        return find_page(section, page).answer(typed)
+    def run_page(section: str, page: str, typed: dict[str, str], access: Accessing) -> list[dict]:
+        return find_page(section, page, access).answer(typed)
+
+    def gate(section: str, page: Page, start: str) -> Callable:
+        """Checks every call to an application against its rules, before anything else happens."""
+
+        def check(request: Request, access: Accessing) -> None:
+            request.state.access = access.page(section, page)
+            request.state.access.check(request.method, request.scope["path"].removeprefix(start))
+
+        return check
 
     for slug, section in sections.items():
         for page in section.pages.values():
             if page.routes:
-                private.include_router(page.routes(pool, signed_in), prefix=f"/{slug}/{page.slug}")
+                prefix = f"/{slug}/{page.slug}"
+                check = Depends(gate(slug, page, f"{private.prefix}{prefix}"))
+                private.include_router(page.routes(pool, signed_in), prefix=prefix, dependencies=[check])
 
     app.include_router(private)
 

@@ -4,7 +4,7 @@ import { explain, post, upload } from "../api";
 import { useLoaded } from "../useLoaded";
 import { useSubmit } from "../useSubmit";
 import { amount, dollars, lineCents, plain, taxCents, toCents } from "./amounts";
-import { mayLeave, useLedger, useUnsaved, useView } from "./context";
+import { mayLeave, useLedger, useMay, useUnsaved, useView } from "./context";
 import { addDays } from "./days";
 import { PartyDialog } from "./PartiesView";
 import { AccountOptions, DayInput, Head, PartyOptions } from "./Parts";
@@ -73,6 +73,7 @@ interface FileLines {
 
 function EntryForm({ kind, source }: { kind: EntryKind; source?: Transaction }) {
   const { path, basics, reload, unsaved } = useLedger();
+  const may = useMay();
   const view = useView();
   const isEdit = Boolean(view.get("id"));
   const reversed = Boolean(view.get("reverse"));
@@ -254,9 +255,11 @@ function EntryForm({ kind, source }: { kind: EntryKind; source?: Transaction }) 
                 <option value="">Choose</option>
                 <PartyOptions chosen={party} kind={partyKind} />
               </select>
-              <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
-                Add
-              </button>
+              {may("full", partyKind) && (
+                <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
+                  Add
+                </button>
+              )}
             </div>
           </div>
         )}

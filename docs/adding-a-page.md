@@ -54,7 +54,7 @@ section.planned("Savings goal", "How much to put aside each month.")
 
 ## When a form and a result aren't enough
 
-`section.screen(…)` lists a page that has its own screen, written in TypeScript, and its own addresses on the server. `sections/finance/budget/` is an example. Its screen is in `web/src/budget/`, and `web/src/ToolPage.tsx` connects the two.
+`section.screen(…)` lists a page that has its own screen, written in TypeScript, and its own addresses on the server. Its `areas` are the tabs that a [user group](user-groups.md) can be given, and its `rules` say which of them each address needs. An address without a rule is for admins only. `sections/finance/budget/` is an example. Its screen is in `web/src/budget/`, and `web/src/ToolPage.tsx` connects the two.
 
 ## Adding a tab
 

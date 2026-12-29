@@ -4,7 +4,7 @@ import { explain, get, post, upload } from "../api";
 import { useLoaded } from "../useLoaded";
 import { useSubmit } from "../useSubmit";
 import { amount, dollars } from "./amounts";
-import { Go, useLedger, useView } from "./context";
+import { Go, useLedger, useMay, useView } from "./context";
 import { period, showDay } from "./days";
 import { DayInput, Head } from "./Parts";
 import type { ReconcileAccount, ReconcileRow, StatementFile } from "./types";
@@ -72,6 +72,7 @@ function Overview() {
 }
 
 function OneAccount({ account }: { account: string }) {
+  const may = useMay();
   const { path, revision } = useLedger();
   const { data, error } = useLoaded<ReconcileAccount>(`${path}/reconcile/accounts/${encodeURIComponent(account)}`, revision);
   if (error) return <p>{explain(error)}</p>;
@@ -88,7 +89,7 @@ function OneAccount({ account }: { account: string }) {
           </Go>
         )}
       </Head>
-      {!data.in_progress && <StartForm key={data.next_first} data={data} />}
+      {!data.in_progress && may("full", "reconcile") && <StartForm key={data.next_first} data={data} />}
       {data.past.length > 0 && (
         <div className="table-frame list">
           <table>

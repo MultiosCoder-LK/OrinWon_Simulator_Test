@@ -21,7 +21,7 @@ export function PayTypesView() {
   return (
     <>
       <Head title="Pay types" detail="Shift differentials, hazard pay, weekend pay and double time, for people who are paid by the hour.">
-        <button type="button" className="button" onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button" onClick={() => setEditing("new")}>
           New pay type
         </button>
       </Head>
@@ -69,7 +69,7 @@ export function PayTypesView() {
                   </td>
                   <td>
                     <div className="item-actions">
-                      <button type="button" className="text-button" onClick={() => setEditing(type)}>
+                      <button data-writes type="button" className="text-button" onClick={() => setEditing(type)}>
                         Edit<span className="visually-hidden"> {type.name}</span>
                       </button>
                       {!type.is_used && (

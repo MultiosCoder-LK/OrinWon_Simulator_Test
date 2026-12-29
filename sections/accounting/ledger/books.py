@@ -46,6 +46,7 @@ SOURCES = {
     "": "This entry isn't from that tool.",
     "time": "Timekeeping posted this entry. Undo the export there to change it.",
     "payroll": "Payroll posted this entry. Void the pay run there to change it.",
+    "travel": "Travel & Expense posted this when the report was approved. Undo the approval there to change it.",
 }
 PAYS = {payment: document for document, payment in PAID_BY.items()}
 

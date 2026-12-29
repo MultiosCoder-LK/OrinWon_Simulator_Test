@@ -115,6 +115,8 @@ def remove(db: Connection) -> None:
     ).fetchone():
         raise InputError("Real employees were paid together with the example, so the example has to stay.")
     theirs = "SELECT id FROM pay_employees WHERE example"
+    if db.execute(f"SELECT 1 FROM travel_forms WHERE employee_id IN ({theirs}) UNION SELECT 1 FROM travel_expenses WHERE employee_id IN ({theirs})").fetchone():
+        raise InputError("The example employees have trips or expenses in Travel & Expense, so the example has to stay.")
     runs = _ids(db, f"SELECT DISTINCT run_id AS id FROM pay_checks WHERE employee_id IN ({theirs})")
     exports = _ids(
         db,

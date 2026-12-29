@@ -10,7 +10,7 @@ import { useSubmit } from "../useSubmit";
 import { Go, usePay } from "./context";
 import { WaitingCorrections } from "./Corrections";
 import { ClockCard } from "./MineView";
-import { Ask, Downloads, EntryLink, EntryTable, hours, PeriodSelect, Problems, span, stamp } from "./Parts";
+import { Ask, CodeSelect, Downloads, EntryLink, EntryTable, hours, PeriodSelect, Problems, span, stamp } from "./Parts";
 import type { Cards } from "./types";
 
 /** Everyone's timecards for a pay period, and the export to the ledger. */
@@ -21,9 +21,10 @@ export function TimeView() {
   const [made, setMade] = useState<string[]>();
   const { busy, error: problem, submit } = useSubmit();
   // The latest period that has ended is the one to finish.
-  const ended = basics.periods.find((period) => period.last < basics.today) ?? basics.periods[0]!;
+  const calendar = basics.calendars.find((row) => String(row.id) === view.get("calendar")) ?? basics.calendars[0]!;
+  const ended = calendar.periods.find((period) => period.last < basics.today) ?? calendar.periods[0]!;
   const first = view.get("first") || ended.first;
-  const { data, error } = useLoaded<Cards>(`${path}/timecards?first=${first}`, revision);
+  const { data, error } = useLoaded<Cards>(`${path}/timecards?first=${first}&calendar=${calendar.id}`, revision);
 
   if (basics.is_empty) return <Welcome />;
   const codes = Object.keys(basics.codes).filter((code) => data?.rows.some((row) => row.minutes[code]));
@@ -35,7 +36,15 @@ export function TimeView() {
     <>
       {basics.me && <ClockCard />}
       <Head title="Timecards">
+        <CodeSelect
+          value={calendar.id}
+          onChange={(id) => {
+            setMade(undefined);
+            view.set({ calendar: String(id), first: "" });
+          }}
+        />
         <PeriodSelect
+          of={calendar.periods}
           value={first}
           onChange={(next) => {
             setMade(undefined);
@@ -56,13 +65,13 @@ export function TimeView() {
                     <span className="hint"> New accounts in the ledger: {made.join(", ")}.</span>
                   )}
                 </p>
-                <Downloads from="exports/file" params={{ first }} />
+                <Downloads from="exports/file" params={{ first, calendar: String(calendar.id) }} />
                 <Ask
                   label={data.corrected.length > 0 ? "Undo last correction" : "Undo export"}
                   title={data.corrected.length > 0 ? "Undo the last correction?" : "Undo this export?"}
                   action={data.corrected.length > 0 ? "Undo correction" : "Undo export"}
                   onYes={() =>
-                    post(`${path}/exports/undo`, { first }).then(() => {
+                    post(`${path}/exports/undo`, { first, calendar: calendar.id }).then(() => {
                       setMade(undefined);
                       reload();
                     })
@@ -94,16 +103,16 @@ export function TimeView() {
                       payroll.
                     </p>
                     {waiting > 0 && (
-                      <button
+                      <button data-writes
                         type="button"
                         className="button button-quiet"
                         disabled={busy}
-                        onClick={() => void submit(() => post(`${path}/approve-all`, { first }).then(reload))}
+                        onClick={() => void submit(() => post(`${path}/approve-all`, { first, calendar: calendar.id }).then(reload))}
                       >
                         Approve {waiting} timecard{waiting === 1 ? "" : "s"}
                       </button>
                     )}
-                    <button type="button" className="button" disabled={data.problems.length > 0} onClick={() => setExporting(true)}>
+                    <button data-writes type="button" className="button" disabled={data.problems.length > 0} onClick={() => setExporting(true)}>
                       Export time
                     </button>
                   </div>
@@ -114,7 +123,7 @@ export function TimeView() {
               </>
             )
           )}
-          {data.waiting && <WaitingCorrections waiting={data.waiting} first={first} onPosted={setMade} />}
+          {data.waiting && <WaitingCorrections waiting={data.waiting} first={first} calendar={calendar.id} onPosted={setMade} />}
           {data.rows.length === 0 ? (
             <p className="empty">
               Nobody is paid by the hour in this period. Add people in <Go tool="people" view="people">Populus</Go>.
@@ -194,7 +203,7 @@ export function TimeView() {
               action="Export and post"
               wide
               onSubmit={async () => {
-                const done = await post<{ accounts: string[] }>(`${path}/exports`, { first });
+                const done = await post<{ accounts: string[] }>(`${path}/exports`, { first, calendar: calendar.id });
                 setMade(done.accounts);
                 reload();
               }}
@@ -225,7 +234,7 @@ export function Welcome() {
           {error}
         </p>
       </div>
-      <button
+      <button data-writes
         type="button"
         className="button"
         disabled={busy}

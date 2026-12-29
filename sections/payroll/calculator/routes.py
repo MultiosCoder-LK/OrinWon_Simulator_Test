@@ -13,6 +13,7 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from orinwon.access import Level, PageAccess, access_here
 from orinwon.accounts import User
 from orinwon.pages import InputError
 from sections.accounting.ledger.routes import tidy
@@ -120,6 +121,7 @@ def read_case(form: CaseForm) -> Case:
 def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     routes = APIRouter()
     SignedIn = Annotated[User, Depends(signed_in)]
+    Here = Annotated[PageAccess, Depends(access_here)]
 
     def reading():
         with pool.connection() as db:
@@ -132,17 +134,17 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         row = db.execute("SELECT id FROM pay_employees WHERE user_id = %s", (user.id,)).fetchone()
         return row and row["id"]
 
-    def check_access(db: Connection, user: User, employee_id: int) -> None:
+    def check_access(db: Connection, user: User, access: PageAccess, employee_id: int) -> None:
         # The same answer for someone else as for nobody, so that nobody can find out who works here.
-        if not user.is_admin and employee_id != my_id(db, user):
+        if not access.may(Level.READ) and employee_id != my_id(db, user):
             raise HTTPException(403, "Only admins can see the pay of other people.")
 
     @routes.get("/basics")
-    def basics(db: Reading, user: SignedIn) -> dict:
+    def basics(db: Reading, user: SignedIn, access: Here) -> dict:
         found = estimate.basics(db) | {
-            "is_admin": user.is_admin, "me": my_id(db, user), "states": people.STATES, "places": places.places(), "employees": [],
+            "sees_everyone": access.may(Level.READ), "me": my_id(db, user), "states": people.STATES, "places": places.places(), "employees": [],
         }  # fmt: skip
-        if user.is_admin:
+        if access.may(Level.READ):
             today = date.today()
             found["employees"] = [
                 {name: row[name] for name in ("id", "number", "name")}
@@ -152,16 +154,16 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         return tidy(found)
 
     @routes.get("/employees/{id}")
-    def employee(id: int, db: Reading, user: SignedIn) -> dict:
-        check_access(db, user, id)
+    def employee(id: int, db: Reading, user: SignedIn, access: Here) -> dict:
+        check_access(db, user, access, id)
         return tidy(estimate.of_employee(db, people.find_employee(db, id)))
 
     @routes.post("/calculate")
-    def calculate(form: CaseForm, db: Reading, user: SignedIn) -> dict:
+    def calculate(form: CaseForm, db: Reading, user: SignedIn, access: Here) -> dict:
         if form.employee_id is not None:
-            check_access(db, user, form.employee_id)
+            check_access(db, user, access, form.employee_id)
         found = estimate.shown(estimate.work_out(db, read_case(form), form.employee_id))
-        if not user.is_admin:
+        if not access.may(Level.READ):
             # The employer's own unemployment rate is for admins to enter.
             found["warnings"] = [warning for warning in found["warnings"] if "unemployment" not in warning]
         return tidy(found)

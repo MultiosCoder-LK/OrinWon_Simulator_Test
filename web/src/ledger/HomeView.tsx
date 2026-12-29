@@ -5,7 +5,7 @@ import { explain, post } from "../api";
 import { useLoaded } from "../useLoaded";
 import { useSubmit } from "../useSubmit";
 import { amount, dollars, share } from "./amounts";
-import { Go, useLedger, useView } from "./context";
+import { Go, useLedger, useMay, useView } from "./context";
 import { period, PERIODS, showMonth, type PeriodName } from "./days";
 import { TransactionTable } from "./ListView";
 import { Head } from "./Parts";
@@ -17,6 +17,7 @@ const CHOICES: PeriodName[] = ["month", "last-month", "quarter", "last-quarter",
 export function HomeView() {
   const { path, basics, revision } = useLedger();
   const view = useView();
+  const may = useMay();
   const chosen = view.get("period") as PeriodName;
   const name = CHOICES.includes(chosen) ? chosen : "month";
   const { first, last } = period(name, basics.today, basics.settings.fiscal_month);
@@ -26,7 +27,7 @@ export function HomeView() {
 
   return (
     <>
-      {basics.is_empty && <Welcome />}
+      {basics.is_empty && may("full", "journal") && <Welcome />}
       <div className="view-head">
         <h2>Overview</h2>
         <Select label="Period" value={name} onChange={(next) => view.set({ period: next })}>
@@ -122,7 +123,7 @@ function Welcome() {
           {error}
         </p>
       </div>
-      <button
+      <button data-writes
         type="button"
         className="button"
         disabled={busy}

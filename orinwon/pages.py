@@ -124,6 +124,30 @@ class Table:
 Block = Text | Figures | Table
 
 
+@dataclass(frozen=True)
+class Area:
+    """A tab of an application, which a user group can be given access to by itself."""
+
+    name: str
+    # The menu it is in, if any.
+    menu: str = ""
+
+
+@dataclass(frozen=True)
+class Rule:
+    """What someone needs to call an address of an application. The first rule that fits counts.
+
+    `path` is a regular expression for what comes after the application's address. Having the level in
+    any one of `areas` is enough, and without areas, anywhere in the application. An area with slashes
+    is one of another application, such as "payroll/payroll/runs".
+    """
+
+    method: str
+    path: str
+    level: int
+    areas: tuple[str, ...] = ()
+
+
 def money(amount: Decimal) -> str:
     return f"-${-amount:,.2f}" if amount < 0 else f"${amount:,.2f}"
 
@@ -138,6 +162,10 @@ class Page:
     run: Callable[..., list[Block]] | None
     screen: str = ""
     routes: Callable | None = None
+    areas: dict[str, Area] = field(default_factory=dict)
+    rules: tuple[Rule, ...] = ()
+    # Whether a group can have only what is about each person themselves, such as their own timecard.
+    own: bool = False
 
     @property
     def ready(self) -> bool:
@@ -171,12 +199,25 @@ class Section:
         """List a page that hasn't been built yet."""
         self._add(name, summary, tags, {}, None)
 
-    def screen(self, name: str, summary: str, *, tags: list[str] | None = None, screen: str, routes: Callable) -> None:
+    def screen(
+        self,
+        name: str,
+        summary: str,
+        *,
+        tags: list[str] | None = None,
+        screen: str,
+        routes: Callable,
+        rules: list[Rule],
+        areas: dict[str, Area] | None = None,
+        own: bool = False,
+    ) -> None:
         """A page with its own screen in web/src/ToolPage.tsx, for when a form and a result aren't enough.
 
         `routes` gets the database pool and the login check, and returns the APIRouter the screen calls.
+        `rules` say who may call which of its addresses, and `areas` are the tabs that a user group can
+        be given one by one.
         """
-        self._add(name, summary, tags, {}, None, screen, routes)
+        self._add(name, summary, tags, {}, None, screen, routes, areas or {}, tuple(rules), own)
 
     def _add(
         self,
@@ -187,8 +228,11 @@ class Section:
         run: Callable | None,
         screen: str = "",
         routes: Callable | None = None,
+        areas: dict[str, Area] | None = None,
+        rules: tuple[Rule, ...] = (),
+        own: bool = False,
     ) -> None:
         slug = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")
         if slug in self.pages:
             raise ValueError(f"{self.name} has two pages named {name}")
-        self.pages[slug] = Page(slug, name, summary, tags or [], fields, run, screen, routes)
+        self.pages[slug] = Page(slug, name, summary, tags or [], fields, run, screen, routes, areas or {}, rules, own)

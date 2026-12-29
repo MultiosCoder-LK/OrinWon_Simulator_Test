@@ -58,7 +58,7 @@ function Record({ person, own }: { person: Person; own: boolean }) {
   const left = person.ended !== null && person.ended < basics.today;
   const edit = (what: Open, label: string) =>
     !own && (
-      <button type="button" className="button button-quiet" onClick={() => setOpen(what)}>
+      <button data-writes type="button" className="button button-quiet" onClick={() => setOpen(what)}>
         {label}
       </button>
     );
@@ -158,6 +158,17 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
 
 function payNow(person: Person, today: string) {
   return person.rates.find((rate) => rate.starts <= today) ?? person.rates.at(-1)!;
+}
+
+function CodesOf({ codes, today }: { codes: Person["calendars"]; today: string }) {
+  const now = codes.find((row) => row.starts <= today) ?? codes.at(-1);
+  const next = codes.filter((row) => row !== now && row.starts > today).at(-1);
+  return (
+    <>
+      {now?.code}
+      {next && `, ${next.code} from ${showDay(next.starts)}`}
+    </>
+  );
 }
 
 const STATUS = { open: "Open", approved: "Approved", exported: "With payroll", paid: "Paid" };
@@ -295,6 +306,7 @@ function JobTab({ person, own }: { person: Person; own: boolean }) {
         <Facts
           rows={[
             ["Now", payOf(payNow(person, basics.today).kind, payNow(person, basics.today).rate)],
+            ["Pay period code", <CodesOf key="codes" codes={person.calendars} today={basics.today} />],
             ["Pay grade", grade && [grade.code, grade.name].filter(Boolean).join(" ")],
             ["Range of the grade", grade?.least !== undefined && `${dollars(grade.least)} to ${dollars(grade.most!)} a year`],
           ]}
@@ -363,7 +375,7 @@ function PersonalTab({ person, own, onEdit }: { person: Person; own: boolean; on
         <div className="card-head">
           <h3>Personal details</h3>
           {!own && (
-            <button type="button" className="button button-quiet" onClick={onEdit}>
+            <button data-writes type="button" className="button button-quiet" onClick={onEdit}>
               Edit
             </button>
           )}
@@ -397,7 +409,7 @@ function PersonalTab({ person, own, onEdit }: { person: Person; own: boolean; on
         <div className="card-head">
           <h3>Emergency contacts and dependents</h3>
           {!own && (
-            <button type="button" className="button button-quiet" onClick={() => setAdding("contact")}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setAdding("contact")}>
               Add
             </button>
           )}
@@ -427,7 +439,7 @@ function PersonalTab({ person, own, onEdit }: { person: Person; own: boolean; on
         <div className="card-head">
           <h3>Licenses, certifications and education</h3>
           {!own && (
-            <button type="button" className="button button-quiet" onClick={() => setAdding("credential")}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setAdding("credential")}>
               Add
             </button>
           )}
@@ -598,7 +610,7 @@ function TimeTab({ person, own }: { person: Person; own: boolean }) {
       )}
       <Head title="Leave" detail={`${person.months} months worked since ${showDay(person.hired)}, which decides how fast it is earned.`}>
         {!own && person.leave.balances.length > 0 && (
-          <button type="button" className="button button-quiet" onClick={() => setAdjusting(true)}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setAdjusting(true)}>
             Adjust balance
           </button>
         )}

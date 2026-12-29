@@ -10,9 +10,9 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .number { text-align: right; }
 
 /* The menu bar */
-.ledger-bar { position: sticky; z-index: 5; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
+.ledger-bar { position: sticky; z-index: 5; top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
 .ledger-menus { display: flex; flex-wrap: wrap; gap: 4px; }
-.ledger-menus > a, .ledger-menus > .menu > button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 14px; border: 0; border-radius: 10px; background: none; color: var(--ink); text-decoration: none; cursor: pointer; }
+.ledger-menus > a, .ledger-menus > .menu > button { display: flex; align-items: center; gap: 6px; min-height: 40px; padding: 6px 12px; border: 0; border-radius: 10px; background: none; color: var(--ink); text-decoration: none; cursor: pointer; }
 .ledger-menus > a:hover, .ledger-menus > .menu > button:hover, .ledger-menus [aria-expanded="true"] { background: var(--tint); }
 .ledger-menus > .here, .ledger-menus > .menu > button.here { background: var(--tint-strong); color: var(--accent); font-weight: 600; }
 .menu { position: relative; }
@@ -23,7 +23,7 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 .menu-row a:first-child { flex: 1; }
 .menu-row a:last-child { color: var(--accent); }
 .ledger-bar > .menu .menu-list, .view-actions .menu-list { left: auto; right: 0; min-width: 180px; }
-.finder { position: relative; flex: 1 1 190px; }
+.finder { position: relative; flex: 1 1 150px; }
 .finder .search { max-width: none; border-color: var(--line); border-radius: 10px; }
 .finder .search input { min-height: 38px; }
 .finder-list { right: 0; }
@@ -144,6 +144,9 @@ a.button { display: inline-flex; align-items: center; text-decoration: none; }
 textarea.input { font: inherit; color: inherit; resize: vertical; }
 .printed { display: none; }
 
+.ledger .notes { margin: 0; padding-left: 20px; }
+.ledger .card-head { flex-wrap: wrap; gap: 8px 16px; }
+.forms-1099 { display: grid; gap: 20px; }
 @media (max-width: 860px) {
   .portlets { grid-template-columns: minmax(0, 1fr); }
   .ledger-bar { position: relative; top: 0; }

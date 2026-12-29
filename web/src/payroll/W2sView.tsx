@@ -42,7 +42,7 @@ export function W2sView() {
   return (
     <>
       <Head title="Forms W-2" detail="From the paychecks of finished pay runs, by pay day.">
-        <button type="button" className="button button-quiet" onClick={() => setEditing(true)}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setEditing(true)}>
           Employer details
         </button>
         {data.rows.length > 0 && <Downloads from="w2-file" params={{ year: String(data.year) }} withNumbers />}
@@ -277,7 +277,7 @@ export function W2View({ id, year }: { id: string; year: string }) {
           Employee
         </Go>
         {isMasked && <NumbersButton numbers={numbers} />}
-        <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setAdding(true)}>
           Add an amount
         </button>
         {data.issued && (
@@ -327,7 +327,7 @@ export function W2View({ id, year }: { id: string; year: string }) {
                 <span>
                   {entry.label} {amount(entry.amount)}
                 </span>
-                <button
+                <button data-writes
                   type="button"
                   className="text-button"
                   disabled={busy}

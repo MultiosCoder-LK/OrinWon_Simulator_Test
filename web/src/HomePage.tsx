@@ -13,6 +13,7 @@ export function HomePage({ sections }: { sections: Section[] }) {
   return (
     <>
       <h1>Home</h1>
+      {sections.length === 0 && <p className="lead">Nothing is open to you yet. Ask an admin to put you in a user group.</p>}
       <ul className="section-list">
         {sections.map((section) => (
           <li key={section.slug} className="card section-card">

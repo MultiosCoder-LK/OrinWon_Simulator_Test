@@ -16,6 +16,7 @@ from orinwon.pages import InputError
 
 from .federal import FILINGS, W4, ZERO, cents
 from .paycheck import PLAN_KINDS, Enrollment, LocalTax
+from .periods import calendar_on, every_settings, load_settings
 from .places import Person, built_in
 
 NOT_LISTED = "000"
@@ -56,11 +57,24 @@ def load_employees(db: Connection) -> dict[int, dict]:
     places: dict[int, list[dict]] = {}
     for row in db.execute("SELECT * FROM pay_employee_places ORDER BY place"):
         places.setdefault(row["employee_id"], []).append({"place": row["place"], "resident": row["resident"]})
+    calendars = load_calendars_of(db)
     rows = db.execute("SELECT * FROM pay_employees ORDER BY name, id").fetchall()
     for row in rows:
         # The number itself is only read in numbers.py.
         row["has_ssn"] = row.pop("ssn_encrypted") is not None
-    return {row["id"]: row | {"rates": rates.get(row["id"], []), "places": places.get(row["id"], [])} for row in rows}
+    return {
+        row["id"]: row
+        | {"rates": rates.get(row["id"], []), "places": places.get(row["id"], []), "calendars": calendars.get(row["id"], [])}
+        for row in rows
+    }
+
+
+def load_calendars_of(db: Connection) -> dict[int, list[tuple[date, int]]]:
+    """Each employee's pay period codes with the day they start, newest first."""
+    found: dict[int, list[tuple[date, int]]] = {}
+    for row in db.execute("SELECT * FROM pay_employee_calendars ORDER BY employee_id, starts DESC"):
+        found.setdefault(row["employee_id"], []).append((row["starts"], row["calendar_id"]))
+    return found
 
 
 def load_rates(db: Connection) -> dict[int, list[Rate]]:
@@ -175,14 +189,33 @@ def check_tip_code(code: str) -> str:
     return code
 
 
-def change_employee(db: Connection, id: int, changes: dict, rate: Rate | None = None) -> None:
+def paid_through(db: Connection, id: int) -> date | None:
+    """The last day that someone's time is exported for, or that a regular pay run paid them for."""
+    return db.execute(
+        """
+        SELECT max(last) AS last FROM (
+            SELECT last FROM pay_exports JOIN pay_export_lines ON export_id = pay_exports.id WHERE employee_id = %(id)s
+            UNION ALL SELECT last FROM pay_runs JOIN pay_checks ON run_id = pay_runs.id
+            WHERE employee_id = %(id)s AND kind = 'regular' AND status = 'final'
+        ) AS done
+        """,
+        {"id": id},
+    ).fetchone()["last"]
+
+
+def change_employee(db: Connection, id: int, changes: dict, rate: Rate | None = None, late: bool = False) -> None:
     """Change some fields, and the pay when there is a new rate."""
     now = find_employee(db, id)
-    save_employee(db, id, {field: now[field] for field in (*FIELDS, "places")} | changes, rate)
+    save_employee(db, id, {field: now[field] for field in (*FIELDS, "places")} | changes, rate, late=late)
 
 
-def save_employee(db: Connection, id: int | None, details: dict, rate: Rate | None, example: bool = False) -> int:
-    """Without a rate, the pay of someone who is there already stays."""
+def save_employee(
+    db: Connection, id: int | None, details: dict, rate: Rate | None, example: bool = False, late: bool = False
+) -> int:  # fmt: skip
+    """Without a rate, the pay of someone who is there already stays.
+
+    With `late`, a new rate can start in time that is paid already. Whoever calls this then sees to the difference.
+    """
     places = {row["place"]: row["resident"] for row in details.get("places", [])}
     details = {field: details[field] for field in FIELDS}
     details["name"] = _name(details["name"], "employee")
@@ -215,6 +248,10 @@ def save_employee(db: Connection, id: int | None, details: dict, rate: Rate | No
                     details | {"example": example},
                 ).fetchone()["id"]
                 db.execute("INSERT INTO hr_people (employee_id) VALUES (%s)", (id,))
+                db.execute(
+                    "INSERT INTO pay_employee_calendars (employee_id, starts, calendar_id) VALUES (%s, %s, %s)",
+                    (id, details["hired"], load_settings(db).calendar_id),
+                )
     except UniqueViolation:
         raise InputError("Someone else already has that login.") from None
     except ForeignKeyViolation:
@@ -226,15 +263,13 @@ def save_employee(db: Connection, id: int | None, details: dict, rate: Rate | No
         return id
     now = rate_on(before, rate.starts) if before else None
     if not now or (now.kind, now.rate) != (rate.kind, rate.rate):
-        paid = db.execute(
-            """
-            SELECT max(last) AS last FROM pay_exports JOIN pay_export_lines ON export_id = pay_exports.id
-            WHERE employee_id = %s
-            """,
-            (id,),
-        ).fetchone()["last"]
-        if before and paid and rate.starts <= paid:
-            raise InputError(f"Time through {paid:%B %-d, %Y} is exported, so new pay has to start after that.")
+        paid = paid_through(db, id)
+        if before and paid and rate.starts <= paid and not late:
+            raise InputError(f"Time through {paid:%B %-d, %Y} is exported or paid, so new pay has to start after that.")
+        if before and paid and rate.starts <= paid and now.kind != rate.kind:
+            raise InputError(
+                f"Pay through {paid:%B %-d, %Y} is exported or paid. A change between hourly pay and a salary has to start after that."
+            )
         if rate.kind == "salary" and db.execute(
             "SELECT 1 FROM pay_shifts WHERE employee_id = %(id)s AND starts >= %(day)s LIMIT 1",
             {"id": id, "day": rate.starts},
@@ -256,7 +291,7 @@ def delete_employee(db: Connection, id: int) -> None:
         with db.transaction():
             db.execute("DELETE FROM pay_employees WHERE id = %s", (id,))
     except ForeignKeyViolation:
-        raise InputError(f"{employee['name']} has been paid or has exported time. Enter a last day instead.") from None
+        raise InputError(f"{employee['name']} has been paid, or has exported time or travel expenses. Enter a last day instead.") from None
 
 
 # Labor accounts
@@ -459,9 +494,13 @@ def load_enrollments(db: Connection, pay_day: date, per_year: int) -> dict[int, 
     return found
 
 
-def enrollments_of(db: Connection, today: date, per_year: int, employee_id: int | None = None) -> list[dict]:
+def enrollments_of(db: Connection, today: date, employee_id: int | None = None) -> list[dict]:
     """Enrollments with their costs per paycheck today, or when they start. Newest first within a plan."""
-    plans = load_plans(db)
+    plans, every, calendars = load_plans(db), every_settings(db), load_calendars_of(db)
+
+    def per_year(employee_id: int) -> int:
+        return every[calendar_on({"calendars": calendars[employee_id]}, today)].per_year
+
     where = "WHERE employee_id = %(id)s" if employee_id else ""
     rows = db.execute(
         f"""
@@ -471,7 +510,7 @@ def enrollments_of(db: Connection, today: date, per_year: int, employee_id: int 
         {"id": employee_id},
     ).fetchall()
     found = [
-        _with_costs(plans[row["plan_id"]], row, max(today, row["starts"]), per_year)
+        _with_costs(plans[row["plan_id"]], row, max(today, row["starts"]), per_year(row["employee_id"]))
         | {"plan": plans[row["plan_id"]]["name"], "kind": plans[row["plan_id"]]["kind"], "active": plans[row["plan_id"]]["active"]}
         for row in rows
     ]

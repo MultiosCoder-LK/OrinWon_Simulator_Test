@@ -20,7 +20,7 @@ export function SetupView() {
   if (!data) return null;
   const actions = (edit: Editing, name: string) => (
     <div className="item-actions">
-      <button type="button" className="text-button" onClick={() => setEditing(edit)}>
+      <button data-writes type="button" className="text-button" onClick={() => setEditing(edit)}>
         Edit
       </button>
       {edit.row!.people === 0 && (
@@ -39,7 +39,7 @@ export function SetupView() {
   return (
     <>
       <Head title="Work locations" detail="The state of a location decides which state taxes payroll uses.">
-        <button type="button" className="button button-quiet" onClick={() => setEditing({ list: "locations" })}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setEditing({ list: "locations" })}>
           New location
         </button>
       </Head>
@@ -52,7 +52,7 @@ export function SetupView() {
         }))}
       />
       <Head title="Pay grades" detail="What each grade pays for a year of full-time work. Pay outside of it shows on the overview.">
-        <button type="button" className="button button-quiet" onClick={() => setEditing({ list: "grades" })}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setEditing({ list: "grades" })}>
           New pay grade
         </button>
       </Head>
@@ -65,7 +65,7 @@ export function SetupView() {
         }))}
       />
       <Head title="Union and SCA agreements" detail="SCA is the Service Contract Act, for work on federal service contracts.">
-        <button type="button" className="button button-quiet" onClick={() => setEditing({ list: "agreements" })}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setEditing({ list: "agreements" })}>
           New agreement
         </button>
       </Head>

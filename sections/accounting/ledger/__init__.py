@@ -2,6 +2,7 @@
 
 from sections.accounting import section
 
+from .access import AREAS, RULES
 from .routes import make_routes
 
 section.screen(
@@ -10,4 +11,6 @@ section.screen(
     tags=["general ledger", "journal", "invoice", "bill", "vendor", "customer", "balance sheet", "erp"],
     screen="ledger",
     routes=make_routes,
+    areas=AREAS,
+    rules=RULES,
 )

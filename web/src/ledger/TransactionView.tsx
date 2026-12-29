@@ -4,7 +4,7 @@ import { Dialog } from "../budget/Dialog";
 import { explain, post } from "../api";
 import { useLoaded } from "../useLoaded";
 import { amount, dollars } from "./amounts";
-import { Go, useLedger, useView } from "./context";
+import { Go, useLedger, useMay, useView } from "./context";
 import { showDay } from "./days";
 import { Head, Menu, PartyLink, StatusPill } from "./Parts";
 import { KINDS, type Transaction } from "./types";
@@ -13,6 +13,7 @@ const PAID_BY = { invoice: "payment", bill: "bill_payment" } as const;
 const SOURCES = {
   time: "Timekeeping posted this. Undo the export there to change it.",
   payroll: "Payroll posted this. Void the pay run there to change it.",
+  travel: "Travel & Expense posted this when the report was approved. Undo the approval there to change it.",
 };
 type Tab = "lines" | "ledger" | "related" | "history";
 
@@ -20,6 +21,7 @@ type Tab = "lines" | "ledger" | "related" | "history";
 export function TransactionView({ id }: { id: string }) {
   const { path, revision, reload } = useLedger();
   const view = useView();
+  const may = useMay();
   const [voiding, setVoiding] = useState(false);
   const { data: entry, error } = useLoaded<Transaction>(`${path}/transactions/${encodeURIComponent(id)}`, revision);
   if (error) return <p>{explain(error)}</p>;
@@ -28,7 +30,8 @@ export function TransactionView({ id }: { id: string }) {
   const { kind } = entry;
   const isDocument = kind === "invoice" || kind === "bill";
   const isPayment = kind === "payment" || kind === "bill_payment";
-  const canChange = entry.status !== "voided" && !entry.locked && !entry.reconciled && !entry.source;
+  const mayChange = may("full", kind);
+  const canChange = mayChange && entry.status !== "voided" && !entry.locked && !entry.reconciled && !entry.source;
   const tabs: Partial<Record<Tab, string>> = {
     ...(isDocument && { lines: "Lines" }),
     ...(!isDocument && !isPayment && { ledger: "Lines" }),
@@ -78,7 +81,7 @@ export function TransactionView({ id }: { id: string }) {
             Print
           </button>
         )}
-        {(!isPayment || canChange) && (
+        {mayChange && (!isPayment || canChange) && (
           <Menu label="More" className="button button-quiet">
             {!isPayment && (
               <Go view="new" params={{ kind, copy: entry.id }}>
@@ -91,7 +94,7 @@ export function TransactionView({ id }: { id: string }) {
               </Go>
             )}
             {canChange && (
-              <button type="button" onClick={() => setVoiding(true)}>
+              <button data-writes type="button" onClick={() => setVoiding(true)}>
                 Void
               </button>
             )}

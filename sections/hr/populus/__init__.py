@@ -2,6 +2,7 @@
 
 from sections.hr import section
 
+from .access import AREAS, RULES
 from .routes import make_routes
 
 section.screen(
@@ -13,4 +14,7 @@ section.screen(
     ],
     screen="people",
     routes=make_routes,
+    areas=AREAS,
+    rules=RULES,
+    own=True,
 )  # fmt: skip

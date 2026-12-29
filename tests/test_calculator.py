@@ -6,6 +6,7 @@ from decimal import Decimal as D
 import pytest
 
 from sections.payroll.calculator import estimate
+from sections.payroll.engine.calendars import next_pay_day
 from sections.payroll.engine.periods import Settings
 
 from .test_payroll import WEEKDAYS, payroll  # noqa: F401
@@ -123,8 +124,8 @@ def test_pay_days_of_a_year(per_year):
 def test_the_next_pay_day():
     settings = Settings(anchor=date(2026, 1, 5), pay_delay=5)
     # The period through January 4 is paid on the 9th.
-    assert estimate._next_pay_day(settings, date(2026, 1, 9)).pay_day == date(2026, 1, 9)
-    assert estimate._next_pay_day(settings, date(2026, 1, 10)).pay_day == date(2026, 1, 23)
+    assert next_pay_day(settings, date(2026, 1, 9)).pay_day == date(2026, 1, 9)
+    assert next_pay_day(settings, date(2026, 1, 10)).pay_day == date(2026, 1, 23)
 
 
 def test_only_my_own_record(team, pool):
@@ -132,12 +133,12 @@ def test_only_my_own_record(team, pool):
         db.execute("UPDATE pay_employees SET user_id = (SELECT id FROM users) WHERE id = %s", (team.people["Cleo"],))
         db.execute("UPDATE users SET admin_fl = 'N'")
     basics = team.get("basics", CALCULATOR)
-    assert basics["me"] == team.people["Cleo"] and basics["employees"] == [] and not basics["is_admin"]
+    assert basics["me"] == team.people["Cleo"] and basics["employees"] == [] and not basics["sees_everyone"]
     mine = from_record(team, team.people["Cleo"], "2026-12-11")
     assert mine["salary"] == "91000.0" and calculate(team, mine)["check"]["net"] > 0
     for other in (team.people["Ana"], 999_999):
         assert team.site.get(f"{CALCULATOR}/employees/{other}").status_code == 403
-        assert "admins" in team.refused("calculate", mine | {"employee_id": other}, CALCULATOR, 403)
+        assert "Only admins" in team.refused("calculate", mine | {"employee_id": other}, CALCULATOR, 403)
     with pool.connection() as db:
         db.execute("UPDATE pay_employees SET user_id = NULL")
     # Without a record there is still what-if.

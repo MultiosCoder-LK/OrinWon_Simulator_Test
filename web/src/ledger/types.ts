@@ -113,7 +113,7 @@ export interface TransactionLine {
 export interface Transaction extends TransactionRow {
   version: number;
   /** The tool that posted it, which is the only place to change it. */
-  source: "" | "time" | "payroll";
+  source: "" | "time" | "payroll" | "travel";
   tax_rate: number;
   company: string;
   party_details: { name: string; email: string; phone: string; address: string } | null;
@@ -303,4 +303,115 @@ export interface Reconciliation {
   drift: number;
   drift_before: string;
   can_finish: boolean;
+}
+
+/** What a vendor's W-9 says. The number is masked. */
+export interface VendorTaxInfo {
+  box: string;
+  name: string;
+  class: string;
+  attorney: boolean;
+  tin_kind: "ein" | "ssn";
+  tin: string;
+  has_tin: boolean;
+  street: string;
+  room: string;
+  city: string;
+  state: string;
+  zip: string;
+  tip_code: string;
+  w9_day: string | null;
+}
+
+export type FormKind = "nec" | "misc";
+
+export interface Box1099 {
+  key: string;
+  form: FormKind;
+  number: string;
+  name: string;
+  limit: number | null;
+  kind: "income" | "part" | "withheld" | "check";
+}
+
+export interface Payer1099 {
+  name: string;
+  ein: string;
+  street: string;
+  room: string;
+  city: string;
+  state: string;
+  zip: string;
+  phone: string;
+  states: Record<string, string>;
+}
+
+export interface Form1099 {
+  year: number;
+  kind: FormKind;
+  payer: Omit<Payer1099, "states">;
+  vendor: { id: number; name: string; tin: string; street: string; room: string; city: string; state: string; zip: string };
+  boxes: Record<string, number>;
+  tip_code: string;
+  state: { state: string; number: string; income: number } | null;
+}
+
+export type Status1099 = "draft" | "issued" | "changed" | "none";
+
+interface Row1099 {
+  party_id: number;
+  name: string;
+  total: number;
+  status: Status1099;
+  /** Why there is no form. */
+  why: string;
+  forms: Partial<Record<FormKind, Form1099>>;
+  problems: string[];
+  warnings: string[];
+  has_tin: boolean;
+}
+
+export interface List1099 {
+  year: number;
+  years: number[];
+  rows: (Row1099 & { issued: boolean })[];
+  payer: Payer1099;
+  payer_problems: string[];
+  accounts: Record<string, string>;
+  boxes: Box1099[];
+  totals: Record<string, number>;
+  count: number;
+  limit: number;
+  due: Record<"nec" | "misc" | "misc_attorney" | "misc_paper" | "misc_online", string>;
+  online_from: number;
+  notes: string[];
+  is_over: boolean;
+  states: string[];
+}
+
+export interface Details1099 extends Row1099 {
+  year: number;
+  years: number[];
+  issued: Partial<Record<FormKind, { form: Form1099; corrected: boolean; at: string; who: string }>>;
+  tax: VendorTaxInfo;
+  boxes: Box1099[];
+  lines: {
+    id: number;
+    label: string;
+    day: string;
+    bill_id: number;
+    bill: string;
+    by_card: boolean;
+    account: string;
+    memo: string;
+    amount: number;
+    /** The box it goes in, or none. */
+    box: string;
+  }[];
+  entries: { id: number; box: string; amount: number; note: string }[];
+  /** How many journal entries name this vendor. */
+  by_journal: number;
+  payer_problems: string[];
+  /** Whether something was issued before, taken back or not. */
+  replaces: boolean;
 }

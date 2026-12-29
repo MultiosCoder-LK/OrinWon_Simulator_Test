@@ -6,6 +6,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# The tax data file that every copy of OrinWon can read. See sections/payroll/engine/taxfile.py.
+TAX_DATA = "https://multioscoder-lk.github.io/OrinWon_Simulator_Test/tax-data.json"
 
 
 @dataclass(frozen=True)
@@ -20,6 +22,7 @@ class Config:
     smtp_password: str
     mail_from: str
     outbox: Path
+    tax_data: str = TAX_DATA
 
     @property
     def email_ready(self) -> bool:
@@ -52,6 +55,7 @@ def load_config(root: Path = ROOT) -> Config:
         smtp_password=smtp_password,
         mail_from=values.get("MAIL_FROM") or values.get("SMTP_USERNAME", ""),
         outbox=root / "outbox",
+        tax_data=values.get("TAX_DATA_URL") or TAX_DATA,
     )
 
 

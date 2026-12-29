@@ -52,10 +52,12 @@ async function start(runtime: string): Promise<void> {
   db = await openDatabase(source);
   const python = await startPython({ load, runtime, source, db });
   say({ kind: "stage", stage: "Starting" });
+  // The website has the shared tax data file too, next to the page.
+  python.globals.set("tax_data", new URL("../tax-data.json", runtime).href);
   answer = await python.runPythonAsync(`
 from demo.server import start
 from pyodide.ffi import to_js
-demo = await start()
+demo = await start(tax_data)
 
 async def answer(question, body):
     found = await demo.answer(question["method"], question["path"], question["headers"], body.to_bytes())

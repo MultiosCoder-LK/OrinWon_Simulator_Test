@@ -3,8 +3,10 @@ import { Link } from "react-router";
 import { explain, type PageCard, type Section } from "../api";
 import { useView } from "../ledger/context";
 import "../ledger/ledger.css";
+import { Tab, useRights } from "../rights";
 import { useLoaded } from "../useLoaded";
 import { AccountsView } from "./AccountsView";
+import { CalendarsView, CalendarView } from "./CalendarsView";
 import { CardView } from "./CardView";
 import { CorrectionsView } from "./Corrections";
 import { EmployeesView, EmployeeView } from "./EmployeesView";
@@ -25,7 +27,7 @@ import { StatementView } from "./StatementView";
 import { TaxesView } from "./TaxesView";
 import { TimeView } from "./TimeView";
 import { MyW2, W2sView, W2View } from "./W2sView";
-import { Go, PayContext, usePay, type Pay } from "./context";
+import { Go, PayContext, placeOf, usePay, type Pay } from "./context";
 import type { Basics, Tool as AnyTool } from "./types";
 
 type Tool = Exclude<AnyTool, "people">;
@@ -38,7 +40,7 @@ interface Props {
 }
 
 const MENUS: Record<Tool, Record<string, string>> = {
-  time: { home: "Timecards", types: "Pay types", leave: "Leave", corrections: "Corrections", employees: "Employees", labor: "Labor accounts", settings: "Setup" },
+  time: { home: "Timecards", types: "Pay types", leave: "Leave", corrections: "Corrections", employees: "Employees", labor: "Labor accounts", periods: "Pay periods", settings: "Setup" },
   payroll: {
     home: "Pay runs",
     employees: "Employees",
@@ -50,11 +52,12 @@ const MENUS: Record<Tool, Record<string, string>> = {
     w2s: "W-2s",
     reports: "Reports",
     accounts: "Ledger accounts",
+    periods: "Pay periods",
     settings: "Setup",
   },
 };
 /** The menu item that a view without one belongs to. */
-const WITHIN: Record<string, string> = { card: "home", "leave-person": "leave", run: "home", statement: "home", employee: "employees", return: "quarters", w2: "w2s" };
+const WITHIN: Record<string, string> = { card: "home", "leave-person": "leave", run: "home", statement: "home", employee: "employees", return: "quarters", w2: "w2s", period: "periods" };
 
 /** Timekeeping and payroll. They share employees and setup, so both are drawn here. */
 export function PayrollPage({ tool, section, page, path }: Props) {
@@ -77,7 +80,7 @@ export function PayrollPage({ tool, section, page, path }: Props) {
           <h1>{page.name}</h1>
           <span className="company">{pay.basics.company}</span>
         </header>
-        {pay.basics.is_admin && <MenuBar />}
+        {pay.basics.sees_everyone && <MenuBar />}
         <View />
       </div>
     </PayContext>
@@ -85,13 +88,14 @@ export function PayrollPage({ tool, section, page, path }: Props) {
 }
 
 function MenuBar() {
+  const { may } = useRights();
   const tool = usePay().tool as Tool;
   const view = useView().get("view") || "home";
   const place = WITHIN[view] ?? view;
   return (
     <nav className="ledger-bar" aria-label={tool === "time" ? "Timekeeping" : "Payroll"}>
       <div className="ledger-menus">
-        {Object.entries(MENUS[tool]).map(([key, name]) => (
+        {Object.entries(MENUS[tool]).filter(([key]) => may("read", placeOf(tool, key))).map(([key, name]) => (
           <Go key={key} view={key} className={key === place ? "here" : undefined}>
             {name}
           </Go>
@@ -101,13 +105,28 @@ function MenuBar() {
   );
 }
 
+/** With access to only some tabs, the first of them takes the place of a home that isn't among them. */
 function View() {
+  const { tool, basics } = usePay();
+  const { may } = useRights();
+  const view = useView();
+  const name = view.get("view");
+  if (!basics.sees_everyone || name === "statement") return <Inside name={name} />;
+  const readable = Object.keys(MENUS[tool as Tool]).find((key) => may("read", placeOf(tool, key)));
+  const shown = name || (may("read", placeOf(tool, "home")) ? "home" : readable ?? "home");
+  return (
+    <Tab places={[placeOf(tool, shown)]}>
+      <Inside name={shown} />
+    </Tab>
+  );
+}
+
+function Inside({ name }: { name: string }) {
   const { tool, basics } = usePay();
   const view = useView();
   const id = view.get("id");
-  const name = view.get("view");
   if (name === "statement") return <StatementView id={id} />;
-  if (!basics.is_admin) {
+  if (!basics.sees_everyone) {
     if (basics.me && name === "w2") return <MyW2 key={view.get("year")} year={view.get("year")} />;
     if (basics.me) return tool === "time" ? <MyTime /> : <MyPay />;
     return (
@@ -154,8 +173,12 @@ function View() {
       return <ReportsView />;
     case "accounts":
       return <AccountsView />;
+    case "periods":
+      return <CalendarsView />;
+    case "period":
+      return <CalendarView key={id} id={id} />;
     case "settings":
-      return <SettingsView key={basics.settings.anchor} />;
+      return <SettingsView />;
     default:
       return tool === "time" ? <TimeView /> : <RunsView />;
   }

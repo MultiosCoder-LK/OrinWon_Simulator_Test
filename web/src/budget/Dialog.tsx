@@ -10,10 +10,12 @@ interface Props {
   wide?: boolean;
   /** Whether the form can be sent. */
   ready?: boolean;
+  /** Leaves out Cancel, for a dialog that only shows something. */
+  shows?: boolean;
   children: ReactNode;
 }
 
-export function Dialog({ title, action, onSubmit, onClose, wide, ready = true, children }: Props) {
+export function Dialog({ title, action, onSubmit, onClose, wide, ready = true, shows, children }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const id = useId();
   const { busy, error, submit } = useSubmit();
@@ -39,9 +41,11 @@ export function Dialog({ title, action, onSubmit, onClose, wide, ready = true, c
           {error}
         </p>
         <div className="dialog-actions">
-          <button type="button" className="button button-quiet" onClick={() => dialog.current?.close()}>
-            Cancel
-          </button>
+          {!shows && (
+            <button type="button" className="button button-quiet" onClick={() => dialog.current?.close()}>
+              Cancel
+            </button>
+          )}
           <button className="button" disabled={busy || !ready}>
             {action}
           </button>

@@ -15,7 +15,7 @@ from orinwon.pages import InputError
 from . import posting, timecards
 from .paycheck import order_of
 from .people import load_employees, load_labor
-from .periods import Period, Settings, check_first, load_settings
+from .periods import Period, Settings, check_first
 
 ZERO = Decimal(0)
 
@@ -42,14 +42,20 @@ def is_open(db: Connection, first: date, employee_id: int) -> bool:
     )
 
 
-def _corrected(db: Connection, first: date) -> set[int]:
-    rows = db.execute("SELECT DISTINCT employee_id FROM pay_time_changes WHERE first = %s AND export_id IS NULL", (first,))
+def _corrected(db: Connection, settings: Settings, first: date) -> set[int]:
+    rows = db.execute(
+        """
+        SELECT DISTINCT employee_id FROM pay_time_changes
+        WHERE first = %(first)s AND export_id IS NULL AND pay_calendar_on(employee_id, first) = %(calendar)s
+        """,
+        {"first": first, "calendar": settings.calendar_id},
+    )
     return {row["employee_id"] for row in rows}
 
 
 def differences(db: Connection, settings: Settings, period: Period) -> list[timecards.TimeLine]:
     """What the timecards that were corrected come to now, less what was exported for them."""
-    who = _corrected(db, period.first)
+    who = _corrected(db, settings, period.first)
     if not who:
         return []
     left: dict[tuple, list] = {}
@@ -64,8 +70,9 @@ def differences(db: Connection, settings: Settings, period: Period) -> list[time
             add(vars(line), 1)
     for row in db.execute(
         "SELECT pay_export_lines.* FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id "
-        "WHERE first = %s AND employee_id = ANY(%s)",
-        (period.first, list(who)),
+        # A salary's retro pay is in no timecard.
+        "WHERE calendar_id = %s AND first = %s AND employee_id = ANY(%s) AND code <> 'SAL'",
+        (settings.calendar_id, period.first, list(who)),
     ):
         add(row, -1)
     return [
@@ -79,8 +86,8 @@ def differences(db: Connection, settings: Settings, period: Period) -> list[time
 
 def waiting(db: Connection, settings: Settings, period: Period) -> dict | None:
     """The corrections of a period that aren't posted yet, and what stands in the way."""
-    who = _corrected(db, period.first)
-    if not who or not timecards.find_export(db, period.first):
+    who = _corrected(db, settings, period.first)
+    if not who or not timecards.find_export(db, settings, period.first):
         return None
     lines, labor, employees = differences(db, settings, period), load_labor(db), load_employees(db)
     problems, people = [], []
@@ -107,9 +114,8 @@ def waiting(db: Connection, settings: Settings, period: Period) -> dict | None:
     }
 
 
-def post(db: Connection, user_id: int, first: date, today: date) -> dict:
+def post(db: Connection, user_id: int, settings: Settings, first: date, today: date) -> dict:
     """Post the differences as a journal entry of today, and hand them to payroll."""
-    settings = load_settings(db)
     period = check_first(settings, first)
     found = waiting(db, settings, period)
     if not found:
@@ -121,8 +127,26 @@ def post(db: Connection, user_id: int, first: date, today: date) -> dict:
     if any(amounts.values()):
         memo = f"Time corrected, {posting.span(period.first, period.last)}"
         transaction = posting.post(db, user_id, "time", today, memo, amounts, made)
-    timecards.save_export(db, user_id, period, transaction, lines, correction=True)
+    timecards.save_export(db, user_id, settings, period, transaction, lines, correction=True)
     return {"transaction": transaction, "accounts": made}
+
+
+def take_back_retro(db: Connection, user_id: int, settings: Settings, first: date, what: str) -> None:
+    """Undo a period's retro pay for hours or salaries, because the period itself will be done over at the new pay."""
+    rows = db.execute(
+        f"""
+        SELECT pay_exports.id, pay_exports.transaction_id, max(pay_runs.number) AS number
+        FROM pay_exports JOIN pay_export_lines ON export_id = pay_exports.id LEFT JOIN pay_runs ON pay_runs.id = run_id
+        WHERE retro AND pay_exports.calendar_id = %s AND pay_exports.first = %s
+        GROUP BY pay_exports.id HAVING bool_or(code = 'SAL') = {what == "salary"}
+        """,
+        (settings.calendar_id, first),
+    ).fetchall()
+    for row in rows:
+        if row["number"]:
+            raise InputError(f"PR{row['number']} paid retro pay for this period. Void that pay run first.")
+        posting.undo(db, user_id, row["transaction_id"], "time")
+        db.execute("DELETE FROM pay_exports WHERE id = %s", (row["id"],))
 
 
 # What was paid next to the hours as they are now
@@ -131,7 +155,7 @@ def post(db: Connection, user_id: int, first: date, today: date) -> dict:
 def of_employee(db: Connection, settings: Settings, period: Period, employee_id: int, names: dict[int, str]) -> dict | None:
     """Someone's exported time, each correction of it, and what was paid. None as long as nothing was corrected."""
     changes = _changes(db, names, "pay_time_changes.first = %(first)s AND employee_id = %(id)s", {"first": period.first, "id": employee_id})
-    if not changes or not timecards.find_export(db, period.first):
+    if not changes or not timecards.find_export(db, settings, period.first):
         return None
     rows: dict[tuple, dict] = {}
 
@@ -143,9 +167,9 @@ def of_employee(db: Connection, settings: Settings, period: Period, employee_id:
     for line in db.execute(
         """
         SELECT pay_export_lines.*, correction FROM pay_export_lines JOIN pay_exports ON pay_exports.id = export_id
-        WHERE first = %s AND employee_id = %s ORDER BY pay_export_lines.id
+        WHERE calendar_id = %s AND first = %s AND employee_id = %s AND code <> 'SAL' ORDER BY pay_export_lines.id
         """,
-        (period.first, employee_id),
+        (settings.calendar_id, period.first, employee_id),
     ):
         found = row(line)
         found["corrected" if line["correction"] else "exported"] += line["minutes"]
@@ -202,7 +226,7 @@ def everything(db: Connection, names: dict[int, str]) -> list[dict]:
     return _changes(db, names, "true", {})
 
 
-def posted(db: Connection, first: date, names: dict[int, str]) -> list[dict]:
+def posted(db: Connection, settings: Settings, first: date, names: dict[int, str]) -> list[dict]:
     """The corrections that were posted for a period, newest first."""
     return [
         {
@@ -210,21 +234,26 @@ def posted(db: Connection, first: date, names: dict[int, str]) -> list[dict]:
             "who": names.get(row["user_id"], "Someone who has left"),
             "entry": posting.entry_of(db, row["transaction_id"]),
         }
-        for row in db.execute("SELECT * FROM pay_exports WHERE first = %s AND correction ORDER BY id DESC", (first,)).fetchall()
+        for row in db.execute(
+            "SELECT * FROM pay_exports WHERE calendar_id = %s AND first = %s AND correction AND NOT retro ORDER BY id DESC",
+            (settings.calendar_id, first),
+        ).fetchall()
     ]
 
 
 def run_notes(db: Connection, run: dict) -> list[str]:
-    """What someone who finishes a draft should know about corrections."""
+    """What someone who finishes a draft should know about corrections. Someone's are paid with the code they have now."""
     notes = []
     for row in db.execute(
         """
         SELECT DISTINCT pay_employees.name, pay_exports.first, pay_exports.last FROM pay_time_changes
         JOIN pay_employees ON pay_employees.id = employee_id
         JOIN pay_exports ON pay_exports.first = pay_time_changes.first AND NOT correction
-        WHERE export_id IS NULL AND pay_exports.first <= %s ORDER BY first, name
+            AND calendar_id = pay_calendar_on(employee_id, pay_exports.first)
+        WHERE export_id IS NULL AND pay_exports.first <= %(first)s AND pay_calendar_on(employee_id, %(first)s) = %(calendar_id)s
+        ORDER BY first, name
         """,
-        (run["first"],),
+        run,
     ):
         span = posting.span(row["first"], row["last"])
         notes.append(f"{row['name']}'s time of {span} was corrected, but that isn't posted yet, so the difference isn't in this run.")
@@ -233,12 +262,14 @@ def run_notes(db: Connection, run: dict) -> list[str]:
         SELECT pay_employees.name, extract(year FROM paid.pay_day)::int AS year
         FROM pay_export_lines AS line JOIN pay_exports ON pay_exports.id = export_id
         JOIN pay_employees ON pay_employees.id = employee_id
-        JOIN pay_runs AS paid ON paid.first = pay_exports.first AND paid.kind = 'regular' AND paid.status = 'final'
-        WHERE correction AND line.run_id IS NULL AND pay_exports.first < %s
-              AND extract(year FROM paid.pay_day) < extract(year FROM %s::date)
+        JOIN pay_runs AS paid ON paid.first = pay_exports.first AND paid.calendar_id = pay_exports.calendar_id
+            AND paid.kind = 'regular' AND paid.status = 'final'
+        WHERE correction AND line.run_id IS NULL AND pay_exports.first < %(first)s
+              AND pay_calendar_on(employee_id, %(first)s) = %(calendar_id)s
+              AND extract(year FROM paid.pay_day) < extract(year FROM %(pay_day)s::date)
         GROUP BY employee_id, pay_employees.name, extract(year FROM paid.pay_day) HAVING sum(line.amount) < 0 ORDER BY name
         """,
-        (run["first"], run["pay_day"]),
+        run,
     ):
         notes.append(
             f"{row['name']} was paid too much in {row['year']}. Taking it off this year's pay doesn't correct the taxes and the "

@@ -3,9 +3,10 @@ import { Link } from "react-router";
 import { explain, type PageCard, type Section } from "../api";
 import { useView } from "../ledger/context";
 import "../ledger/ledger.css";
-import { Go, PayContext, usePay, type Pay } from "../payroll/context";
+import { Go, PayContext, placeOf, usePay, type Pay } from "../payroll/context";
 import "../payroll/payroll.css";
 import type { Basics } from "../payroll/types";
+import { Tab, useRights } from "../rights";
 import { useLoaded } from "../useLoaded";
 import { ChartView } from "./ChartView";
 import { HireView } from "./HireView";
@@ -48,7 +49,7 @@ export function PopulusPage({ section, page, path }: { section: Section; page: P
             <h1>{page.name}</h1>
             <span className="company">{pay.basics.company}</span>
           </header>
-          {pay.basics.is_admin && <MenuBar />}
+          {pay.basics.sees_everyone && <MenuBar />}
           <View />
         </div>
       </ChoicesContext>
@@ -57,12 +58,13 @@ export function PopulusPage({ section, page, path }: { section: Section; page: P
 }
 
 function MenuBar() {
+  const { may } = useRights();
   const view = useView().get("view") || "home";
   const place = WITHIN[view] ?? view;
   return (
     <nav className="ledger-bar" aria-label="Populus">
       <div className="ledger-menus">
-        {Object.entries(MENU).map(([key, name]) => (
+        {Object.entries(MENU).filter(([key]) => may("read", placeOf("people", key))).map(([key, name]) => (
           <Go key={key} view={key} className={key === place ? "here" : undefined}>
             {name}
           </Go>
@@ -72,15 +74,29 @@ function MenuBar() {
   );
 }
 
+/** With access to only one tab, it takes the place of a home that isn't for you. */
 function View() {
+  const { basics } = usePay();
+  const { may } = useRights();
+  const name = useView().get("view");
+  if (!basics.sees_everyone) return <Inside name={name} />;
+  const shown = name || (may("read", placeOf("people", "home")) ? "home" : "setup");
+  return (
+    <Tab places={[placeOf("people", shown)]}>
+      <Inside name={shown} />
+    </Tab>
+  );
+}
+
+function Inside({ name }: { name: string }) {
   const { basics } = usePay();
   const view = useView();
   const id = view.get("id");
-  if (!basics.is_admin) {
+  if (!basics.sees_everyone) {
     if (basics.me) return <MyRecord />;
     return <p className="empty">This shows your own record once an admin has connected your login to you as an employee.</p>;
   }
-  switch (view.get("view")) {
+  switch (name) {
     case "people":
       return <PeopleView />;
     case "person":

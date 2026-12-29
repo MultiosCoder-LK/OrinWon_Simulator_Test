@@ -41,7 +41,7 @@ def shown(row: dict) -> dict:
 
 def transactions(
     db: Connection,
-    kind: str | None = None,
+    kinds: list[str] | None = None,
     status: str | None = None,
     party: int | None = None,
     text: str = "",
@@ -54,7 +54,7 @@ def transactions(
     kind_of_number, number = _read_label(text)
     values = {
         "today": date.today(),
-        "kind": kind,
+        "kinds": kinds,
         # "Unpaid" is everything that still has something to pay.
         "statuses": ["open", "partial", "overdue"] if status == "unpaid" else [status] if status else None,
         "party": party,
@@ -67,7 +67,7 @@ def transactions(
         "skip": (page - 1) * (size or 0),
     }
     where = """
-        (%(kind)s::text IS NULL OR kind = %(kind)s)
+        (%(kinds)s::text[] IS NULL OR kind = ANY(%(kinds)s))
         AND (%(statuses)s::text[] IS NULL OR status = ANY(%(statuses)s))
         -- A journal entry has names on its lines instead.
         AND (%(party)s::integer IS NULL OR party_id = %(party)s OR EXISTS (
@@ -105,23 +105,25 @@ def _read_label(text: str) -> tuple[str | None, int | None]:
     return (kinds[0], int(match[2])) if kinds else (None, None if match[1] else int(match[2]))
 
 
-def search(db: Connection, text: str) -> list[dict]:
+def search(db: Connection, text: str, kinds: list[str], party_kinds: list[str], sees_accounts: bool) -> list[dict]:
     """A few of everything that matches, for the search box."""
     if not text.strip():
         return []
-    like = {"like": f"%{_escaped(text)}%"}
+    like = {"like": f"%{_escaped(text)}%", "kinds": party_kinds}
     found = [
         {"type": "transaction", "id": row["id"], "name": row["label"], "detail": _detail(row), "total": row["total"]}
-        for row in transactions(db, text=text, size=8)["rows"]
+        for row in transactions(db, kinds, text=text, size=8)["rows"]
     ]
     people = db.execute(
-        "SELECT id, name, kind FROM ledger_parties WHERE name ILIKE %(like)s OR email ILIKE %(like)s ORDER BY name LIMIT 5",
+        "SELECT id, name, kind FROM ledger_parties WHERE kind = ANY(%(kinds)s) AND (name ILIKE %(like)s OR email ILIKE %(like)s) ORDER BY name LIMIT 5",
         like,
     )
     found = [
         {"type": "party", "id": row["id"], "name": row["name"], "detail": row["kind"].capitalize(), "total": None}
         for row in people
     ] + found
+    if not sees_accounts:
+        return found
     accounts = db.execute(
         """
         SELECT id, number, name FROM ledger_accounts
@@ -206,7 +208,7 @@ def transaction(db: Connection, id: int, names: dict[int, str]) -> dict | None:
     }
 
 
-def home(db: Connection, first: date, last: date) -> dict:
+def home(db: Connection, first: date, last: date, kinds: list[str]) -> dict:
     today = date.today()
     accounts = load_accounts(db)
     now = reports.balances(db, None, today)
@@ -273,7 +275,10 @@ def home(db: Connection, first: date, last: date) -> dict:
         },
         "recent": [
             shown(row)
-            for row in db.execute(f"SELECT * FROM ({TRANSACTIONS}) AS found ORDER BY id DESC LIMIT 8", {"today": today})
+            for row in db.execute(
+                f"SELECT * FROM ({TRANSACTIONS}) AS found WHERE kind = ANY(%(kinds)s) ORDER BY id DESC LIMIT 8",
+                {"today": today, "kinds": kinds},
+            )
         ],
     }
 

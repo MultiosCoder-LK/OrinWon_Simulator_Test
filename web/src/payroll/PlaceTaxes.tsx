@@ -59,6 +59,24 @@ const NAMES: Record<string, [string, ...("$" | "%" | "x" | "#")[]]> = {
   year_max: ["Most per year", "$"],
   employer_from: ["Employer pays from this many employees", "#"],
   employee_from: ["Employees pay from this many employees", "#"],
+  social_security_cap: ["Social Security on wages up to", "$"],
+  retirement_limit: ["Most an employee can put into a 401(k)", "$"],
+  fsa_limit: ["Most for a health FSA", "$"],
+  dependent_care_limit: ["Most for a dependent care FSA", "$"],
+  hsa_self_limit: ["Most for an HSA, self-only coverage", "$"],
+  hsa_family_limit: ["Most for an HSA, family coverage", "$"],
+  table_deduction: ["Standard deduction in the withholding tables", "$"],
+  table_allowance: ["Taken off without the box in step 2 of Form W-4", "$"],
+  medicare: ["Medicare, each from employee and employer", "%"],
+  extra_medicare: ["Additional Medicare, from the employee", "%"],
+  extra_medicare_from: ["Additional Medicare on wages over", "$"],
+  unemployment_cap: ["Federal unemployment on wages up to", "$"],
+  supplemental: ["Bonuses and commissions", "%"],
+  supplemental_high: ["Bonuses and commissions past a high amount", "%"],
+  supplemental_high_from: ["That amount", "$"],
+  standard: ["Standard deduction", "$"],
+  personal: ["Personal exemption or credit", "$"],
+  dependent: ["Each dependent", "$"],
   resident: ["People who live there", "%"],
   nonresident: ["People who only work there", "%"],
   resident_of_state_tax: ["Residents, as a share of their state tax", "%"],
@@ -71,6 +89,8 @@ const NAMES: Record<string, [string, ...("$" | "%" | "x" | "#")[]]> = {
 };
 /** Names that mean something else within a topic or a group. */
 const SPECIAL: Record<string, [string, ...("$" | "%" | "x" | "#")[]]> = {
+  "federal.social_security": ["Social Security, each from employee and employer", "%"],
+  "federal.unemployment": ["Federal unemployment, after the full state credit", "%"],
   "unemployment.base": ["Wage base per employee", "$"],
   "unemployment.min": ["Lowest rate", "%"],
   "unemployment.max": ["Highest rate", "%"],
@@ -84,6 +104,7 @@ const HIDDEN = new Set(["note", "missing", "source", "sources", "new_note"]);
 type Kind = [string, ...string[]];
 
 function kindOf(name: string, parent: string): Kind {
+  if (parent === "reductions") return [name, "%"];
   return SPECIAL[`${parent}.${name}`] ?? (FILINGS[name] ? [FILINGS[name]] : (NAMES[name] ?? [name]));
 }
 
@@ -125,7 +146,7 @@ function RowsTable({ rows, kinds, title }: { rows: Rows; kinds: string[]; title:
 }
 
 /** Figures of any shape: amounts as a list, brackets as tables, and long tables folded away. */
-function ShowFigures({ figures, parent }: { figures: Figures; parent: string }) {
+export function ShowFigures({ figures, parent }: { figures: Figures; parent: string }) {
   return Object.entries(figures).map(([name, value]) => {
     if (HIDDEN.has(name) || typeof value === "boolean" || typeof value === "string") return null;
     const [title, ...kinds] = kindOf(name, parent);
@@ -263,6 +284,7 @@ export function PlaceTaxes({ taxes }: { taxes: Taxes }) {
 }
 
 function Law({ place }: { place: Place }) {
+  const { path, reload } = usePay();
   const { law, name, year } = place;
   if (!law) return <p className="empty">Nothing is published for {year} yet.</p>;
   const amounts = (title: string, by: Record<string, number | null> | null | undefined) =>
@@ -279,9 +301,21 @@ function Law({ place }: { place: Place }) {
     );
   return (
     <section className="plan-card tax-topic">
-      <h3>
-        Income tax of {name === "Federal" ? "the federal government" : name}, {year}
-      </h3>
+      <div className="card-head">
+        <h3>
+          Income tax of {name === "Federal" ? "the federal government" : name}, {year}
+        </h3>
+        {law.changed && (
+          <Ask
+            label="Undo changes"
+            title="Go back to the built-in figures?"
+            action="Go back"
+            onYes={() => post(`${path}/tax-figures/${place.place}/law/${year}/reset`).then(reload)}
+          >
+            The figures entered for {year} are removed.
+          </Ask>
+        )}
+      </div>
       <Problems title={`Not published yet for ${year}, or not confirmed`} items={law.missing ?? []} />
       {law.rates && (
         <div className="bracket-tables">
@@ -320,8 +354,27 @@ function Law({ place }: { place: Place }) {
         </table>
       </div>)}
       {law.note && <p className="hint">{law.note}</p>}
+      {law.changed && <Changed about={law.changed} />}
       <Sources links={law.sources ?? []} />
     </section>
+  );
+}
+
+/** Who changed figures and where they are from, with links that can be opened. */
+function Changed({ about }: { about: { source: string; at: string; by: string } }) {
+  return (
+    <p className="hint sources">
+      Changed by {about.by} on {stamp(about.at)}. From{" "}
+      {about.source.split(/(https:\/\/\S+)/).map((part, index) =>
+        index % 2 ? (
+          <a key={index} href={part} target="_blank" rel="noreferrer">
+            {part}
+          </a>
+        ) : (
+          part
+        ),
+      )}
+    </p>
   );
 }
 
@@ -340,11 +393,11 @@ function Topic({ place, topic }: { place: Place; topic: TaxTopic }) {
             action="Go back"
             onYes={() => post(`${url}/reset`).then(reload)}
           >
-            Your figures of {place.year} are removed.
+            The figures entered for {place.year} are removed.
           </Ask>
         )}
         {topic.start && (
-          <button type="button" className="button button-quiet" onClick={() => setEditing(true)}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setEditing(true)}>
             {topic.figures ? "Correct" : `Enter ${place.year}`}
           </button>
         )}
@@ -363,11 +416,7 @@ function Topic({ place, topic }: { place: Place; topic: TaxTopic }) {
       {topic.figures && topic.missing.length > 0 && <p className="hint">Not published yet: {topic.missing.join(", ")}.</p>}
       {topic.figures?.new_note && <p className="hint">New employers: {String(topic.figures.new_note)}.</p>}
       {topic.note && <p className="hint">{topic.note}</p>}
-      {topic.changed && (
-        <p className="hint">
-          Changed by {topic.changed.by} on {stamp(topic.changed.at)}. From {topic.changed.source}
-        </p>
-      )}
+      {topic.changed && <Changed about={topic.changed} />}
       <Sources links={topic.sources} />
       {editing && <FiguresDialog url={url} place={place} topic={topic} onClose={() => setEditing(false)} />}
     </section>
@@ -547,7 +596,7 @@ export function EmployerRates({ taxes }: { taxes: Taxes }) {
                   </td>
                   <td>
                     <div className="item-actions">
-                      <button type="button" className="text-button" onClick={() => start(state)}>
+                      <button data-writes type="button" className="text-button" onClick={() => start(state)}>
                         Enter a rate
                       </button>
                     </div>

@@ -3,14 +3,16 @@ import { Dialog } from "../budget/Dialog";
 import { post } from "../api";
 import { useSubmit } from "../useSubmit";
 import { amount, dollars } from "./amounts";
-import { Go, useLedger, useView } from "./context";
+import { Go, useLedger, useMay, useView } from "./context";
 import { Results } from "./ListView";
 import { Head } from "./Parts";
+import { VendorTax } from "./VendorTax";
 import { PARTIES, type Party, type PartyKind } from "./types";
 
 export function PartiesView({ kind }: { kind: PartyKind }) {
   const { basics } = useLedger();
   const view = useView();
+  const may = useMay();
   const [text, setText] = useState("");
   const [showsAll, setShowsAll] = useState(false);
   const { name, plural } = PARTIES[kind];
@@ -22,7 +24,7 @@ export function PartiesView({ kind }: { kind: PartyKind }) {
   return (
     <>
       <Head title={plural}>
-        <button type="button" className="button" onClick={() => view.set({ add: 1 })}>
+        <button data-writes type="button" className="button" onClick={() => view.set({ add: 1 })}>
           New {name.toLowerCase()}
         </button>
       </Head>
@@ -77,7 +79,7 @@ export function PartiesView({ kind }: { kind: PartyKind }) {
           </table>
         </div>
       )}
-      {view.get("add") && (
+      {view.get("add") && may("full", kind) && (
         <PartyDialog kind={kind} onSaved={(id) => view.go("party", { id })} onClose={() => view.set({ add: null })} />
       )}
     </>
@@ -92,14 +94,15 @@ function terms(days: number): string {
 export function PartyView({ id }: { id: string }) {
   const { path, basics, reload } = useLedger();
   const view = useView();
+  const may = useMay();
   const [editing, setEditing] = useState(false);
   const { busy, error, submit } = useSubmit();
   const party = basics.parties.find((known) => String(known.id) === id);
-  if (!party) return <p className="empty">They aren't in the list any more.</p>;
+  if (!party || !may("read", party.kind)) return <p className="empty">They aren't in the list any more, or you don't have access to them.</p>;
   const isCustomer = party.kind === "customer";
 
   return (
-    <article className="record">
+    <article className={may("full", party.kind) ? "record" : "record read-only"}>
       <Head title={party.name} detail={`${PARTIES[party.kind].name}${party.active ? "" : ", inactive"}`}>
         <Go view="new" params={{ kind: isCustomer ? "invoice" : "bill", party: id }} className="button">
           {isCustomer ? "New invoice" : "Enter bill"}
@@ -107,10 +110,10 @@ export function PartyView({ id }: { id: string }) {
         <Go view="new" params={{ kind: isCustomer ? "payment" : "bill_payment", party: id }} className="button button-quiet">
           {isCustomer ? "Receive payment" : "Pay bills"}
         </Go>
-        <button type="button" className="button button-quiet" onClick={() => setEditing(true)}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setEditing(true)}>
           Edit
         </button>
-        <button
+        <button data-writes
           type="button"
           className="button button-quiet"
           disabled={busy}
@@ -152,8 +155,13 @@ export function PartyView({ id }: { id: string }) {
           )}
         </dl>
       </section>
-      <h3>Transactions</h3>
-      <Results filters={{ party: id }} page={Number(view.get("page")) || 1} onPage={(page) => view.set({ page })} />
+      {!isCustomer && <VendorTax id={party.id} />}
+      {may("read", "invoice", "payment", "bill", "bill_payment", "journal") && (
+        <>
+          <h3>Transactions</h3>
+          <Results filters={{ party: id }} page={Number(view.get("page")) || 1} onPage={(page) => view.set({ page })} />
+        </>
+      )}
       {editing && <PartyDialog kind={party.kind} party={party} onClose={() => setEditing(false)} />}
     </article>
   );

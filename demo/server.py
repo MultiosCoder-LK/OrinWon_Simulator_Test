@@ -16,7 +16,9 @@ from orinwon.config import Config
 from orinwon.database import connect
 from orinwon.mail import Mailer
 from orinwon.main import COOKIE, create_app
+from orinwon.pages import InputError
 from orinwon.vault import Vault
+from sections.payroll.engine import taxfile
 
 from . import example
 from .browser import Answer, ask
@@ -106,9 +108,26 @@ class Demo:
             return bool(db.execute("SELECT 1 FROM demo_ready").fetchone())
 
 
-async def start() -> Demo:
-    """Open the visitor's copy, adding the made-up data the first time."""
+def download(address: str) -> str:
+    """Python can't open addresses in a browser, so the browser gets the tax data file for it."""
+    from js import XMLHttpRequest
+
+    request = XMLHttpRequest.new()
+    request.open("GET", address, False)
+    try:
+        request.send()
+    except Exception:
+        raise InputError("The tax data file can't be reached. Check the internet connection, then try again.") from None
+    if request.status != 200:
+        raise InputError(taxfile.UNREADABLE)
+    return request.responseText
+
+
+async def start(tax_data: str = "") -> Demo:
+    """Open the visitor's copy, adding the made-up data the first time. `tax_data` is where the tax data file is."""
     demo = Demo()
+    if tax_data:
+        demo.app.state.tax_data, taxfile.download = tax_data, download
     if not demo.is_ready():
         example.add(demo, PEOPLE)
         with demo.pool.connection() as db:

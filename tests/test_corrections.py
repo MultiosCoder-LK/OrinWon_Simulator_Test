@@ -129,7 +129,8 @@ def test_overtime_reaches_into_the_next_period(payroll):  # noqa: F811
     payroll.office = payroll.post("labor", {"code": "100", "name": "Office"})["id"]
     payroll.ann = payroll.hire("Ann", payroll.office)
     settings = payroll.get("basics")["settings"]
-    payroll.post("settings", {**settings, "frequency": "semimonthly", "weekly_overtime": "40", "daily_overtime": "", "daily_double": ""})
+    payroll.pay_every("semimonthly")
+    payroll.post("settings", {**settings, "weekly_overtime": "40", "daily_overtime": "", "daily_double": ""})
     # Nov 30 is a Monday, and the next period starts on Dec 1.
     payroll.work(payroll.ann, payroll.office, ["2026-11-30", "2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"])
     for first in ("2026-11-16", "2026-12-01"):

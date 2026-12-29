@@ -67,10 +67,10 @@ export function RunView({ id }: { id: string }) {
       >
         {isDraft && (
           <>
-            <button type="button" className="button button-quiet" onClick={() => setAdding(true)}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setAdding(true)}>
               Add pay
             </button>
-            <button type="button" className="button button-quiet" onClick={() => setDating(true)}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setDating(true)}>
               Change pay day
             </button>
             <Ask
@@ -180,7 +180,7 @@ export function RunView({ id }: { id: string }) {
                     ))}
                     <td className="number">
                       {isDraft ? (
-                        <button type="button" className="text-button" disabled={busy} onClick={() => leaveOut(check.employee_id, true)}>
+                        <button data-writes type="button" className="text-button" disabled={busy} onClick={() => leaveOut(check.employee_id, true)}>
                           Leave out
                         </button>
                       ) : (
@@ -227,7 +227,7 @@ export function RunView({ id }: { id: string }) {
               <li key={person.id}>
                 <span>{person.name}</span>
                 <span className="hint">Exported hours wait for the next pay run. A salary doesn't.</span>
-                <button type="button" className="text-button" disabled={busy} onClick={() => leaveOut(person.id, false)}>
+                <button data-writes type="button" className="text-button" disabled={busy} onClick={() => leaveOut(person.id, false)}>
                   Pay after all
                 </button>
               </li>
@@ -297,7 +297,7 @@ function Added({ run, onRemove }: { run: RunDetails; onRemove: (id: number) => v
               {[item.tip_code && `occupation ${item.tip_code}`, item.memo].filter(Boolean).join(", ")}
             </span>
           </span>
-          <button type="button" className="text-button" onClick={() => onRemove(item.id)}>
+          <button data-writes type="button" className="text-button" onClick={() => onRemove(item.id)}>
             Remove
           </button>
         </li>

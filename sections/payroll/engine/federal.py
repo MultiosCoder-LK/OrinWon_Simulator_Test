@@ -3,15 +3,13 @@
 Withholding follows the percentage method for automated payroll systems of IRS Publication
 15-T. Its tables are the yearly brackets moved by the standard deduction, which gives the
 printed tables of 2026 and 2027 to the cent. Other amounts are from Publication 15 and the
-Social Security Administration. Add the next year when the IRS publishes it, in December.
+Social Security Administration. Later years come from the Taxes page, where places.py reads them.
 """
 
 import json
 from dataclasses import dataclass
 from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
-
-from orinwon.pages import InputError
 
 ZERO = Decimal(0)
 CENT = Decimal("0.01")
@@ -91,22 +89,51 @@ def _withholding(brackets: list, shift: Decimal, share: int = 1) -> Table:
     return rows
 
 
+# Figures in percent on the Taxes page, which are parts of one here.
+IN_PERCENT = ("social_security", "medicare", "extra_medicare", "unemployment", "supplemental", "supplemental_high")
+IN_DOLLARS = (
+    "social_security_cap", "retirement_limit", "fsa_limit", "dependent_care_limit", "hsa_self_limit", "hsa_family_limit",
+    "extra_medicare_from", "unemployment_cap", "supplemental_high_from",
+)  # fmt: skip
+
+
+def _figures_of(number: int) -> dict:
+    """A built-in year in the form that the Taxes page shows and changes."""
+    cap, limit, deductions = AMOUNTS[number]
+    fsa, care, hsa_self, hsa_family = BENEFITS[number]
+    own = {
+        "social_security_cap": cap, "retirement_limit": limit, "fsa_limit": fsa, "dependent_care_limit": care,
+        "hsa_self_limit": hsa_self, "hsa_family_limit": hsa_family,
+        "table_deduction": dict(zip(("single", "joint", "head"), deductions)),
+        "table_allowance": {"single": Year.allowance, "joint": Year.allowance_joint, "head": Year.allowance},
+    }  # fmt: skip
+    own |= {name: getattr(Year, name) * (100 if name in IN_PERCENT else 1) for name in (*IN_PERCENT, *IN_DOLLARS) if name not in own}
+    return {name: value if isinstance(value, dict) else Decimal(value) for name, value in own.items()}
+
+
+FIGURES = {number: _figures_of(number) for number in AMOUNTS}
+
+
+def build(own: dict, rates: dict) -> Year:
+    """A year's tables, from its figures and the brackets of its income tax."""
+    deductions, allowances = own["table_deduction"], own["table_allowance"]
+    filings = ("single", "joint", "head")
+    return Year(
+        standard={one: _withholding(rates[one], Decimal(deductions[one]) - allowances[one]) for one in filings},
+        two_jobs={one: _withholding(rates[one], Decimal(deductions[one]), 2) for one in filings},
+        allowance=allowances["single"], allowance_joint=allowances["joint"],
+        **{name: own[name] for name in IN_DOLLARS}, **{name: own[name] / 100 for name in IN_PERCENT},
+    )  # fmt: skip
+
+
 def _load() -> dict[int, Year]:
     # The brackets are with those of the states, where they can be looked up.
     file = Path(__file__).parent.parent / "taxes" / "law.json"
     laws = json.loads(file.read_text(), parse_float=Decimal, parse_int=Decimal)["us"]["years"]
-    years = {}
-    for number, (cap, limit, deductions) in AMOUNTS.items():
-        standard, two_jobs = {}, {}
-        for filing, deduction in zip(("single", "joint", "head"), deductions):
-            brackets = laws[str(number)]["rates"][filing]
-            allowance = Year.allowance_joint if filing == "joint" else Year.allowance
-            standard[filing] = _withholding(brackets, deduction - allowance)
-            two_jobs[filing] = _withholding(brackets, Decimal(deduction), 2)
-        years[number] = Year(Decimal(cap), Decimal(limit), *map(Decimal, BENEFITS[number]), standard, two_jobs)
-    return years
+    return {number: build(own, laws[str(number)]["rates"]) for number, own in FIGURES.items()}
 
 
+# What is built in. places.load_years adds what was entered on the Taxes page.
 YEARS = _load()
 
 # States that borrowed for their unemployment funds and didn't pay it back. Their employers
@@ -135,12 +162,6 @@ class W4:
 
 def cents(value: Decimal) -> Decimal:
     return value.quantize(CENT, ROUND_HALF_UP)
-
-
-def find_year(year: int) -> Year:
-    if year not in YEARS:
-        raise InputError(f"There are federal tax tables for {min(YEARS)} to {max(YEARS)}, so the pay day can't be in {year}.")
-    return YEARS[year]
 
 
 def income_tax(year: Year, w4: W4, wages: Decimal, periods: int) -> Decimal:

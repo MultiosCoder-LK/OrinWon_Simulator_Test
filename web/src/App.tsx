@@ -6,6 +6,7 @@ import { get, NO_ANSWER, onLoggedOut, post, type Section, type Session } from ".
 import { DemoBar, DemoStart } from "./demo/Demo";
 import { HomePage } from "./HomePage";
 import { Layout } from "./Layout";
+import { RightsProvider } from "./rights";
 import { LoginPage } from "./LoginPage";
 import { Notice } from "./Notice";
 import { SectionPage } from "./SectionPage";
@@ -45,6 +46,7 @@ function Site({ user, onChange }: { user: NonNullable<Session["user"]>; onChange
   if (!sections) return null;
 
   return (
+    <RightsProvider sections={sections} isAdmin={user.is_admin}>
     <Layout sections={sections} user={user} onLogOut={() => post("/api/logout").then(onChange)}>
       <Routes>
         <Route path="/" element={<HomePage sections={sections} />} />
@@ -55,5 +57,6 @@ function Site({ user, onChange }: { user: NonNullable<Session["user"]>; onChange
         <Route path="*" element={<Notice title="There's no page here" />} />
       </Routes>
     </Layout>
+    </RightsProvider>
   );
 }

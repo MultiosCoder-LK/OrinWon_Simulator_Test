@@ -5,11 +5,11 @@ from decimal import Decimal
 
 from psycopg import Connection
 
-from sections.payroll.engine import leave, runs, timecards
+from sections.payroll.engine import calendars, leave, runs, timecards
 from sections.payroll.engine.federal import FILINGS
 from sections.payroll.engine.leave import month_reached, months_worked
-from sections.payroll.engine.people import enrollments_of, load_employees, load_labor, rate_on
-from sections.payroll.engine.periods import load_settings, periods_around
+from sections.payroll.engine.people import enrollments_of, load_employees, load_labor, paid_through, rate_on
+from sections.payroll.engine.periods import calendar_on, every_settings, load_settings, own_periods
 
 from . import documents, lists
 from .records import CREDENTIALS, ENDS, SCHEDULES, WORKERS, load_hr
@@ -175,9 +175,10 @@ def overview(db: Connection, today: date) -> dict:
 
 def _time(db: Connection, person: dict, today: date, checks: list[dict]) -> dict:
     """The latest pay periods from timekeeping, each with how far it is on its way to a paycheck."""
-    settings, periods = load_settings(db), []
+    every, periods = every_settings(db), []
     paid = {check["first"]: check for check in checks if check["first"]}
-    for period in periods_around(settings, today, before=5, after=0):
+    for period in own_periods(every, person, today, before=5, after=0):
+        settings = every[calendar_on(person, period.first)]
         if person["hired"] > period.last or (person["ended"] and person["ended"] < period.first):
             continue
         _, off, pieces, _ = timecards.load_card(db, settings, period.first, period.last, person["id"]).get(person["id"], timecards.NO_CARD)
@@ -185,7 +186,7 @@ def _time(db: Connection, person: dict, today: date, checks: list[dict]) -> dict
             row["role"] for row in db.execute("SELECT role FROM pay_approvals WHERE employee_id = %s AND first = %s", (person["id"], period.first))
         }
         check = paid.get(period.first)
-        status = "paid" if check else "exported" if timecards.find_export(db, period.first) else "approved" if "manager" in roles else "open"
+        status = "paid" if check else "exported" if timecards.find_export(db, settings, period.first) else "approved" if "manager" in roles else "open"
         periods.append({
             "first": period.first, "last": period.last, "worked": sum(piece.minutes for piece in pieces),
             "overtime": sum(piece.minutes for piece in pieces if piece.code in ("OT", "DT")), "leave": sum(entry["minutes"] for entry in off),
@@ -232,8 +233,8 @@ def person(db: Connection, id: int, today: date, names: dict[int, str], own: boo
     boss = manager_of(found, people)
     grade = grades.get(found["grade_id"])
     union, sca = agreements.get(found["union_id"]), agreements.get(found["sca_id"])
-    until = min(today, found["ended"] or today)
-    enrolled = enrollments_of(db, today, load_settings(db).per_year, id)
+    until, codes = min(today, found["ended"] or today), {row["id"]: row["code"] for row in calendars.rows(db)}
+    enrolled = enrollments_of(db, today, id)
     if own:
         enrolled = [row for row in enrolled if row["active"] and (row["ends"] is None or row["ends"] >= today)]
     result = {key: found[key] for key in (*PAYROLL_FIELDS, *HR_FIELDS) if not (own and key in PRIVATE)} | {
@@ -248,6 +249,8 @@ def person(db: Connection, id: int, today: date, names: dict[int, str], own: boo
         "sca": sca and {key: sca[key] for key in ("name", "number", "ends", "welfare")},
         "labor": load_labor(db)[found["labor_id"]]["name"],
         "rates": [vars(rate) for rate in found["rates"]],
+        "calendars": [{"starts": starts, "code": codes[id]} for starts, id in found["calendars"]],
+        "paid_through": None if own else paid_through(db, id),
         "months": months_worked(found["hired"], until),
         "contacts": db.execute("SELECT * FROM hr_contacts WHERE employee_id = %s ORDER BY kind DESC, id", (id,)).fetchall(),
         "credentials": db.execute("SELECT * FROM hr_credentials WHERE employee_id = %s ORDER BY kind, name, id", (id,)).fetchall(),

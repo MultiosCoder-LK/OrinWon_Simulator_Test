@@ -19,10 +19,9 @@ from orinwon.pages import InputError
 from sections.accounting.ledger.routes import tidy
 
 from . import numbers
-from .federal import YEARS, find_year
 from .paycheck import RETIREMENT, kind_of
 from .people import NOT_LISTED, STATES, find_employee, load_employees
-from .places import built_in, state_name, tax_name
+from .places import built_in, find_year, state_name, tax_name
 
 ZERO = Decimal(0)
 # From 2026, tips and the overtime premium have codes in box 12, and box 14 has two parts.
@@ -295,7 +294,7 @@ def _status(before: dict | None, form: dict) -> str:
 
 
 def issue(db: Connection, user_id: int, year: int, employee_ids: list[int]) -> int:
-    find_year(year)
+    find_year(db, year)
     forms, before = _forms(db, year), _issued(db, year)
     count = 0
     for id in employee_ids:
@@ -426,7 +425,7 @@ def details(db: Connection, year: int, employee_id: int, names: dict[int, str]) 
     if not form and not before:
         return None
     given = before and not before["withdrawn"]
-    return _limits(year) | {
+    return _limits(db, year) | {
         "form": form or before["form"],
         "status": _status(before, form) if form else "changed" if given else "draft",
         "mark": _mark(before, form) if form else before["mark"],
@@ -442,9 +441,9 @@ def details(db: Connection, year: int, employee_id: int, names: dict[int, str]) 
     }  # fmt: skip
 
 
-def _limits(year: int) -> dict:
+def _limits(db: Connection, year: int) -> dict:
     """Numbers of the year that the notices for employees name."""
-    about = YEARS[year]
+    about = find_year(db, year)
     return {
         "most_social_security": (about.social_security_cap * about.social_security).quantize(Decimal("0.01")),
         "extra_medicare_from": about.extra_medicare_from,
@@ -474,9 +473,9 @@ def mine(db: Connection, employee_id: int) -> dict:
 def given(db: Connection, year: int, employee_id: int) -> dict | None:
     """What the employee sees: only a W-2 that was issued to them."""
     before = _issued(db, year, employee_id).get(employee_id)
-    if not before or before["withdrawn"] or year not in YEARS:
+    if not before or before["withdrawn"]:
         return None
-    return _limits(year) | {"issued": {name: before[name] for name in ("form", "mark", "at")}}
+    return _limits(db, year) | {"issued": {name: before[name] for name in ("form", "mark", "at")}}
 
 
 def table(db: Connection, year: int, full: dict[int, str]) -> tuple[list[str], list[tuple[list, int, bool]]]:

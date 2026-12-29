@@ -60,13 +60,13 @@ export function DemoStart({ onEnter, onLogIn }: { onEnter: () => Promise<void>; 
             Enter as an admin
           </button>
           <p id="as-admin" className="hint">
-            Grace runs the company and sees everything: budgets, accounting, payroll and everyone's HR record.
+            Grace runs the company and sees everything: budgets, accounting, payroll, trips and expenses, everyone's HR record, and who can open what.
           </p>
           <button type="button" className="button button-quiet" onClick={() => enter("employee")} aria-describedby="as-employee">
             Enter as an employee
           </button>
           <p id="as-employee" className="hint">
-            Owen can punch in and out and see their own pay, time off and HR record, but no one else's.
+            Owen can punch in and out and see their own pay, time off, trips, expenses and HR record, but no one else's.
           </p>
         </div>
         <p className="error" role="alert">

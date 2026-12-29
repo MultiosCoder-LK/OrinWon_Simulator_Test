@@ -20,9 +20,9 @@ The overview lists what needs attention, such as a missing W-4, a license that r
 
 | Changed in Populus | What follows |
 | --- | --- |
-| Hiring someone | They have a timecard from the hire date, and are in pay runs |
+| Hiring someone | They have a timecard from the hire date, and are in the pay runs of their pay period code |
 | Work location | Decides the state whose taxes payroll uses. A location without a state, such as working from home, uses the state they live in |
-| Pay | Timecards and pay runs use the new rate from its day on. It has to start after time that was exported |
+| Pay | Timecards and pay runs use the new rate from its day on. If that is before time that was paid, [retro pay](payroll.md#retro-pay) covers the difference |
 | Hire date | The months worked, and with them how fast leave is earned |
 | Last day | Timecards and pay runs stop after it |
 | Address and name | Pay statements and W-2s |
@@ -31,8 +31,8 @@ What a tax form **says** is entered in Payroll, on the employee's page. Uploadin
 
 ## Who sees what
 
-- **Admins** see and change everyone's record.
-- **Other people** see only their own record, once an admin chose their login under Personal. They can upload tax forms, but not change anything else.
+- **Admins**, and [user groups](user-groups.md) with full access to HR, see and change everyone's record.
+- **People whose group has Own records only** see only their own record, once an admin chose their login under Personal. They can upload tax forms, but not change anything else.
 - **Managers** have no extra access. The manager decides the organization chart, not permissions.
 - **Social Security numbers** and **uploaded files** are encrypted with the key in `.env`. Numbers are masked until an admin shows them.
 

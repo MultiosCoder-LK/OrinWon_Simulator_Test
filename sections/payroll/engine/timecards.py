@@ -13,9 +13,9 @@ from orinwon.pages import InputError
 from . import corrections, leave, paytypes, posting
 from .federal import cents
 from .paycheck import ON_ADDED, adds_hours, kind_of, order_of
-from .people import find_employee, load_employees, load_labor, rate_on, works_in, works_on
+from .people import find_employee, load_calendars_of, load_employees, load_labor, rate_on, works_on
 from .paytypes import Rule, Stretch
-from .periods import Period, Settings, check_first, days_of, load_settings, period_of, workweek
+from .periods import Period, Settings, check_first, days_of, is_on, period_of, settings_of, workweek
 
 DAY = 24 * 60
 
@@ -141,7 +141,7 @@ def split(shifts: list[dict], settings: Settings, types: list[list[Stretch]] | N
 def load_card(
     db: Connection, settings: Settings, first: date, last: date, employee_id: int | None = None
 ) -> dict[int, Card]:
-    """Each person's shifts, time off, and hours by kind in a period."""
+    """Each person's shifts, time off, and hours by kind in a period, on the days that they have its pay period code."""
     where = "AND employee_id = %(employee)s" if employee_id else ""
     values = {"from": workweek(settings, first), "first": first, "to": last + timedelta(days=1), "employee": employee_id}
     shifts: dict[int, list[dict]] = {}
@@ -162,16 +162,19 @@ def load_card(
         values,
     ):
         off.setdefault(row["employee_id"], []).append(row)
-    found = {}
+    found, calendars = {}, load_calendars_of(db)
     for id in shifts.keys() | off.keys():
+        mine = {"calendars": calendars[id]}
         # The days before the period only count towards the overtime of its first week.
         rows = shifts.get(id, [])
         pieces = split(rows, settings, _types_of(rows, settings, applied))
-        inside = [shift for shift in shifts.get(id, []) if shift["starts"].date() >= first]
-        if inside or id in off:
+        inside = [shift for shift in rows if shift["starts"].date() >= first and is_on(mine, settings, shift["starts"].date())]
+        away = [entry for entry in off.get(id, []) if is_on(mine, settings, entry["day"])]
+        if inside or away:
             found[id] = Card(
-                inside, off.get(id, []), [piece for piece in pieces if piece.day >= first], [piece for piece in pieces if piece.day < first]
-            )
+                inside, away, [piece for piece in pieces if piece.day >= first and is_on(mine, settings, piece.day)],
+                [piece for piece in pieces if piece.day < first],
+            )  # fmt: skip
     return found
 
 
@@ -281,12 +284,19 @@ def problems_of(shifts: list[dict]) -> list[str]:
     return [f"No punch out on {shift['starts']:%b %-d}" for shift in shifts if not shift["stops"]]
 
 
+def is_paid_in(employee: dict, settings: Settings, period: Period) -> bool:
+    """Whether any day of someone's work is in this period of this pay period code."""
+    return any(works_on(employee, day) and is_on(employee, settings, day) for day in days_of(period.first, period.last))
+
+
 def is_hourly(employee: dict, first: date, last: date) -> bool:
     return any(rate.kind == "hourly" for rate in {rate_on(employee, first), rate_on(employee, last)} if rate)
 
 
-def find_export(db: Connection, first: date) -> dict | None:
-    return db.execute("SELECT * FROM pay_exports WHERE first = %s AND NOT correction", (first,)).fetchone()
+def find_export(db: Connection, settings: Settings, first: date) -> dict | None:
+    return db.execute(
+        "SELECT * FROM pay_exports WHERE calendar_id = %s AND first = %s AND NOT correction", (settings.calendar_id, first)
+    ).fetchone()
 
 
 def overview(db: Connection, settings: Settings, period: Period) -> list[dict]:
@@ -299,7 +309,7 @@ def overview(db: Connection, settings: Settings, period: Period) -> list[dict]:
     rows = []
     for employee in load_employees(db).values():
         card = cards.get(employee["id"])
-        if not card and not (works_in(employee, period.first, period.last) and is_hourly(employee, period.first, period.last)):
+        if not card and not (is_paid_in(employee, settings, period) and is_hourly(employee, period.first, period.last)):
             continue
         shifts, off, pieces, _ = card or NO_CARD
         by_code = by_kind(pieces, off)
@@ -334,7 +344,7 @@ def timecard(db: Connection, settings: Settings, employee: dict, period: Period,
         days.append(
             {
                 "day": day,
-                "works": works_on(employee, day),
+                "works": works_on(employee, day) and is_on(employee, settings, day),
                 "shifts": [
                     {
                         "labor_id": shift["labor_id"],
@@ -369,7 +379,7 @@ def timecard(db: Connection, settings: Settings, employee: dict, period: Period,
         "lines": [vars(line) for line in lines_for(employee, labor, card)],
         "problems": problems_of(shifts),
         "approvals": {row["role"]: {"who": who(row), "at": row["at"]} for row in approvals},
-        "exported": find_export(db, period.first) is not None,
+        "exported": find_export(db, settings, period.first) is not None,
         "salaried": rate_on(employee, period.last).kind == "salary",
         "leave": leave.summaries(db, settings, [employee], period.first, period.last, date.today())[employee["id"]],
         "correction": corrections.of_employee(db, settings, period, employee["id"], names),
@@ -390,10 +400,10 @@ def _to_choose(applied: paytypes.Applied, employee_id: int, day: date, shifts: l
 
 
 def _touch(
-    db: Connection, user_id: int | None, employee_id: int, first: date, action: str, exported: bool = False
+    db: Connection, settings: Settings, user_id: int | None, employee_id: int, first: date, action: str, exported: bool = False
 ) -> None:
     """Note a change, and take away the approvals that were for the timecard as it was."""
-    if not exported and find_export(db, first):
+    if not exported and find_export(db, settings, first):
         raise InputError("The time of this pay period is exported already. An admin can correct it.")
     db.execute("DELETE FROM pay_approvals WHERE employee_id = %s AND first = %s", (employee_id, first))
     _note(db, user_id, employee_id, first, action)
@@ -427,16 +437,16 @@ def _check_labor(db: Connection, id: int | None, kept: set[int] = frozenset()) -
 def punch(db: Connection, user_id: int, employee: dict, labor_id: int | None, now: datetime) -> None:
     """Punch in, or out. With another labor account while punched in, move to that one."""
     now = now.replace(second=0, microsecond=0)
-    settings = load_settings(db)
     current = db.execute("SELECT * FROM pay_shifts WHERE employee_id = %s AND stops IS NULL", (employee["id"],)).fetchone()
     moves = bool(current and labor_id and labor_id != current["labor_id"])
     if current:
+        settings = settings_of(db, employee, current["starts"].date())
         first = period_of(settings, current["starts"].date()).first
         if now > current["starts"] + timedelta(hours=24):
             raise InputError(
                 f"There's no punch out for {current['starts']:%B %-d}. Ask an admin to correct that timecard first."
             )
-        _touch(db, user_id, employee["id"], first, f"Punched out {now:%b %-d, %-I:%M %p}")
+        _touch(db, settings, user_id, employee["id"], first, f"Punched out {now:%b %-d, %-I:%M %p}")
         if now <= current["starts"]:
             db.execute("DELETE FROM pay_shifts WHERE id = %s", (current["id"],))
         else:
@@ -445,8 +455,9 @@ def punch(db: Connection, user_id: int, employee: dict, labor_id: int | None, no
             return
     _check_hourly(employee, now.date())
     place = _check_labor(db, labor_id or employee["labor_id"])
+    settings = settings_of(db, employee, now.date())
     first = period_of(settings, now.date()).first
-    _touch(db, user_id, employee["id"], first, f"Punched in {now:%b %-d, %-I:%M %p}, {place['name']}")
+    _touch(db, settings, user_id, employee["id"], first, f"Punched in {now:%b %-d, %-I:%M %p}, {place['name']}")
     db.execute(
         "INSERT INTO pay_shifts (employee_id, labor_id, starts) VALUES (%s, %s, %s)", (employee["id"], place["id"], now)
     )
@@ -462,7 +473,7 @@ def save_day(
     Time that was exported needs a reason to change. What was exported stays, and only the difference follows it.
     """
     employee = find_employee(db, employee_id)
-    settings = load_settings(db)
+    settings = settings_of(db, employee, day)
     if shifts:
         _check_hourly(employee, day)
     elif time_off:
@@ -516,7 +527,7 @@ def save_day(
     if before == after:
         return
     period = period_of(settings, day)
-    exported, reason = find_export(db, period.first) is not None, " ".join(reason.split())
+    exported, reason = find_export(db, settings, period.first) is not None, " ".join(reason.split())
     if exported and not reason:
         raise InputError("This time is exported already. Enter the reason for the correction.")
     leave_before, leave_after = ({code: sum(length for other, length in side if other == code) for code, _ in side} for side in (
@@ -526,10 +537,10 @@ def save_day(
     balances = leave.standing(db, settings, employee, period.last)
     action = f"{'Corrected' if exported else 'Set'} {day:%b %-d} "
     action += f"from {before} to {after}" if before != NOTHING else f"to {after}"
-    _touch(db, user_id, employee_id, period.first, f"{action}. Reason: {reason}" if exported else action, exported)
+    _touch(db, settings, user_id, employee_id, period.first, f"{action}. Reason: {reason}" if exported else action, exported)
     if exported:
         corrections.note(db, user_id, employee_id, period.first, day, before, after, reason)
-    _reach_next(db, user_id, employee_id, settings, period, day)
+    _reach_next(db, user_id, employee, period, day)
     db.execute(
         "DELETE FROM pay_shifts WHERE employee_id = %s AND starts >= %s AND starts < %s",
         (employee_id, midnight, midnight + timedelta(days=1)),
@@ -589,14 +600,15 @@ def _in_words(shifts: list[tuple[str, datetime, datetime | None]], off: list[tup
 
 
 def _reach_next(
-    db: Connection, user_id: int | None, employee_id: int, settings: Settings, period: Period, day: date
+    db: Connection, user_id: int | None, employee: dict, period: Period, day: date
 ) -> None:  # fmt: skip
     """A workweek can go on in the next pay period, where the same hours count towards overtime."""
-    after = period.last + timedelta(days=1)
-    if workweek(settings, day) != workweek(settings, after) or not find_export(db, after):
+    after, employee_id = period.last + timedelta(days=1), employee["id"]
+    settings = settings_of(db, employee, after)
+    if workweek(settings, day) != workweek(settings, after) or not find_export(db, settings, after):
         return
     why = f"{day:%b %-d} is in the same workweek, so overtime can change"
-    _touch(db, user_id, employee_id, after, f"Checked again: {why}", True)
+    _touch(db, settings, user_id, employee_id, after, f"Checked again: {why}", True)
     corrections.note(db, user_id, employee_id, after, after, "", "", why)
 
 
@@ -622,9 +634,9 @@ def _check_overlap(db: Connection, employee_id: int) -> None:
 
 
 def approve(db: Connection, user_id: int, employee_id: int, first: date, role: str, approved: bool) -> None:
-    settings = load_settings(db)
+    settings = settings_of(db, find_employee(db, employee_id), first)
     period = check_first(settings, first)
-    if find_export(db, first) and not (role == "manager" and corrections.is_open(db, first, employee_id)):
+    if find_export(db, settings, first) and not (role == "manager" and corrections.is_open(db, first, employee_id)):
         raise InputError("The time of this pay period is exported already.")
     if approved:
         problems = problems_of(load_card(db, settings, first, period.last, employee_id).get(employee_id, NO_CARD).shifts)
@@ -642,11 +654,10 @@ def approve(db: Connection, user_id: int, employee_id: int, first: date, role: s
     _note(db, user_id, employee_id, first, f"{'Approved' if approved else 'Took back the approval'}{whose}")
 
 
-def approve_all(db: Connection, user_id: int, first: date) -> int:
+def approve_all(db: Connection, user_id: int, settings: Settings, first: date) -> int:
     """Approve every timecard with time on it and no problems."""
-    settings = load_settings(db)
     period = check_first(settings, first)
-    exported = find_export(db, first)
+    exported = find_export(db, settings, first)
     rows = [
         row
         for row in overview(db, settings, period)
@@ -691,11 +702,15 @@ def entry(lines: list[TimeLine], labor: dict[int, dict]) -> dict[str, Decimal]:
 
 
 def save_export(
-    db: Connection, user_id: int, period: Period, transaction: int | None, lines: list[TimeLine], correction: bool = False
+    db: Connection, user_id: int | None, settings: Settings, period: Period, transaction: int | None, lines: list[TimeLine],
+    correction: bool = False, retro: bool = False,
 ) -> int:  # fmt: skip
     id = db.execute(
-        "INSERT INTO pay_exports (first, last, transaction_id, user_id, correction) VALUES (%s, %s, %s, %s, %s) RETURNING id",
-        (period.first, period.last, transaction, user_id, correction),
+        """
+        INSERT INTO pay_exports (calendar_id, first, last, transaction_id, user_id, correction, retro)
+        VALUES (%s, %s, %s, %s, %s, %s, %s) RETURNING id
+        """,
+        (settings.calendar_id, period.first, period.last, transaction, user_id, correction, retro),
     ).fetchone()["id"]
     with db.cursor() as cursor:
         cursor.executemany(
@@ -708,15 +723,19 @@ def save_export(
                 for line in lines
             ],
         )
-    # Every change until now is in what was just posted.
-    db.execute(
-        "UPDATE pay_time_changes SET export_id = %s WHERE first = %s AND export_id IS NULL", (id, period.first)
-    )
+    if not retro:
+        # Every change until now is in what was just posted.
+        db.execute(
+            """
+            UPDATE pay_time_changes SET export_id = %(id)s
+            WHERE first = %(first)s AND export_id IS NULL AND pay_calendar_on(employee_id, first) = %(calendar)s
+            """,
+            {"id": id, "first": period.first, "calendar": settings.calendar_id},
+        )
     return id
 
 
-def preview_export(db: Connection, first: date, today: date) -> dict:
-    settings = load_settings(db)
+def preview_export(db: Connection, settings: Settings, first: date, today: date) -> dict:
     period = check_first(settings, first)
     lines = time_lines(db, settings, period)
     return {
@@ -725,11 +744,10 @@ def preview_export(db: Connection, first: date, today: date) -> dict:
     }
 
 
-def export(db: Connection, user_id: int, first: date, today: date) -> dict:
+def export(db: Connection, user_id: int, settings: Settings, first: date, today: date) -> dict:
     """Post a period's labor to the ledger, and hand its hours to payroll."""
-    settings = load_settings(db)
     period = check_first(settings, first)
-    if find_export(db, first):
+    if find_export(db, settings, first):
         raise InputError("The time of this pay period is exported already.")
     problems = export_check(db, settings, period, today)
     if problems:
@@ -741,14 +759,15 @@ def export(db: Connection, user_id: int, first: date, today: date) -> dict:
     transaction = posting.post(
         db, user_id, "time", period.last, f"Time, {posting.span(period.first, period.last)}", entry(lines, load_labor(db)), made
     )
-    save_export(db, user_id, period, transaction, lines)
+    save_export(db, user_id, settings, period, transaction, lines)
     return {"transaction": transaction, "accounts": made}
 
 
-def undo_export(db: Connection, user_id: int, first: date) -> None:
+def undo_export(db: Connection, user_id: int, settings: Settings, first: date) -> None:
     """Take back what was posted last for a period: its newest correction, or else the export itself."""
     export = db.execute(
-        "SELECT * FROM pay_exports WHERE first = %s ORDER BY correction DESC, id DESC LIMIT 1", (first,)
+        "SELECT * FROM pay_exports WHERE calendar_id = %s AND first = %s AND NOT retro ORDER BY correction DESC, id DESC LIMIT 1",
+        (settings.calendar_id, first),
     ).fetchone()
     if not export:
         raise InputError("The time of this pay period isn't exported.")
@@ -760,6 +779,9 @@ def undo_export(db: Connection, user_id: int, first: date) -> None:
     ).fetchone()
     if paid:
         raise InputError(f"This time was paid in PR{paid['number']}. Void that pay run first.")
+    if not export["correction"]:
+        # The time will be exported at the new rates.
+        corrections.take_back_retro(db, user_id, settings, first, "time")
     posted = posting.entry_of(db, export["transaction_id"])
     posting.undo(db, user_id, export["transaction_id"], "time")
     people = db.execute(
@@ -776,17 +798,17 @@ def undo_export(db: Connection, user_id: int, first: date) -> None:
     db.execute("DELETE FROM pay_exports WHERE id = %s", (export["id"],))
 
 
-def exported_lines(db: Connection, first: date) -> list[dict]:
+def exported_lines(db: Connection, settings: Settings, first: date) -> list[dict]:
     """The rows of the file to download."""
     return db.execute(
         """
         SELECT pay_employees.number, pay_employees.name, pay_labor.code AS labor_code, pay_labor.name AS labor,
-               pay_export_lines.code, minutes, rate, amount, correction, at
+               pay_export_lines.code, minutes, rate, amount, correction, retro, at
         FROM pay_export_lines
         JOIN pay_exports ON pay_exports.id = export_id
         JOIN pay_employees ON pay_employees.id = employee_id
         JOIN pay_labor ON pay_labor.id = pay_export_lines.labor_id
-        WHERE pay_exports.first = %s ORDER BY pay_employees.name, pay_export_lines.id
+        WHERE pay_exports.calendar_id = %s AND pay_exports.first = %s ORDER BY pay_employees.name, pay_export_lines.id
         """,
-        (first,),
+        (settings.calendar_id, first),
     ).fetchall()

@@ -20,7 +20,24 @@ Three tools in the Payroll tab that work from the people in [Populus](populus.md
 
 - **Accounts** are made the first time something needs one. An admin can point any of them to another account under Ledger accounts.
 - **Undoing**: void a run or an export where it was made. Runs of a year are voided newest first, because later ones count on the totals before them.
-- **Privacy**: admins see everyone. Other people see their own timecard and pay statements once an admin connects their login.
+- **Privacy**: admins see everyone, and so do [user groups](user-groups.md) with access to Payroll. People whose group has Own records only see their own timecard and pay statements once an admin connects their login.
+
+## Pay periods
+
+Admins make pay period codes under **Pay periods**, in Timekeeping or Payroll: how often people are paid, the first day of a period, and how many days after it the pay day is. Weekly, every two weeks, twice a month and monthly can be used side by side.
+
+- **People** have one code at a time. Another one counts from the start of one of its periods that isn't paid yet, so no day is paid twice or left out. People who are hired get the code chosen on the hire form.
+- **A single pay day** can be moved, for example because of a holiday. The pay run that is started next uses it.
+- **Timecards, exports and pay runs** are for one code. A code that was used can't be deleted; make it inactive instead.
+
+## Retro pay
+
+When a pay change in [Populus](populus.md) starts on a day that is paid already, payroll works out the difference for every paid period since then, with overtime and added pay for people paid by the hour. Before saving, the form shows the amount of each period and asks how to pay it:
+
+- **With the next paycheck**, as a line of its own for each period, or
+- **On a separate check**, as a draft pay run for that person only.
+
+Until it is paid, it can be switched under Pay runs, Retro pay to be paid. It is taxed like a bonus, at the flat federal rate, on the day it is paid. If the change lowers the pay, the next paycheck takes the difference off. Undoing the pay change takes back retro pay that isn't paid.
 
 ## Correcting time that was exported or paid
 
@@ -91,7 +108,7 @@ Sources of the limits: IRS [Revenue Procedure 2025-32](https://www.irs.gov/pub/i
 
 ## Taxes
 
-Every figure is stored by place and year, with a link to its source. **Taxes** in Payroll shows them. When a state publishes new figures, an admin can enter them there with **Enter 2027** or **Correct**, without a change to the code.
+Every figure is stored by place and year, with a link to its source. **Taxes** in Payroll shows them. When new figures are published, **Update Tax Data** looks them up, or an admin enters them with **Enter 2027** or **Correct**. Neither needs a change to the code.
 
 | What | Years | How a paycheck uses it |
 | --- | --- | --- |
@@ -101,6 +118,23 @@ Every figure is stored by place and year, with a link to its source. **Taxes** i
 | State unemployment: wage base, lowest and highest rate, rate for new employers | 2020 to 2027 | The wage base, at your own rate |
 | Disability, family leave and similar programs in 17 states and DC | 2020 to 2027, from the year each began | Employee and employer shares |
 | 156 cities, counties and transit districts | 2020 to 2027 | For employees who have the place on their page |
+
+### Update Tax Data
+
+1. On the Taxes page, choose **Update Tax Data**. The site downloads the shared tax data file and compares it with its own figures, for every place and year. This takes a few seconds.
+2. What is new or different waits under To decide, next to the figures of now, with a link to its source.
+3. Accept or decline it. Nothing counts for payroll before that. What was declined shows again the next time.
+
+- **The file** has published federal, state and local figures with their sources, and nothing about any company. Every copy of OrinWon reads the same one. Its address is `TAX_DATA_URL` in `.env`, and without one the file next to the demo website.
+- **What is sent**: nothing. The site only downloads it.
+- **What is refused**: figures without a source, and ones that don't have the form that payroll calculates with. Amounts that moved by more than half, and sources that don't look like a government site, are marked.
+- **What an admin entered** stays while the file doesn't have it. Where the two differ, the admin decides.
+- **Accepted figures** show who accepted them and the source. Undo changes goes back to the built-in ones.
+- **It is only as new as the file.** When a state changes a rate, the button finds it once the file has it.
+
+**To update the file**, look the figures up on the official pages, add them to `sections/payroll/taxes/published.json`, and set its day. Then run `.venv/bin/python -m sections.payroll.engine.taxfile tax-data.json`, which checks every figure, and publish the result.
+
+A new federal year needs both its brackets and its other figures before a pay day can be in it. The tax forms of a new year, W-2 and 941, still have to be added to the code.
 
 ### What isn't published yet
 
@@ -148,9 +182,11 @@ Each state gives every employer a rate of its own. Enter it under Taxes. Until t
 
 ### Every year
 
-1. In November and December, look at Taxes for the next year. Each place links to where its figures came from.
-2. Enter what is new, with its source, and your own unemployment rates from the states' notices.
-3. Add the federal year to `AMOUNTS` in `federal.py` and to `us` in `taxes/law.json`. The site refuses a pay day in a year without federal figures.
+1. In December, and again in January, run Update Tax Data for the new year.
+2. Check what is new against the sources and accept it. Enter what the file doesn't have.
+3. Enter your own unemployment rates from the states' notices.
+
+The site refuses a pay day in a year without federal figures.
 
 Figures were gathered with the help of the parameters of [PolicyEngine US](https://github.com/PolicyEngine/policyengine-us), an open tax model, the Labor Department's yearly [tax tables of state unemployment](https://oui.doleta.gov/unemploy/statelaws.asp), and the states' own withholding guides, which count where they differ. The tests repeat examples that the IRS, California, Illinois, Montana, New York, Oregon and Oklahoma print in theirs.
 
@@ -242,4 +278,4 @@ The site files nothing. The employer files Copy A and Form W-3 with the Social S
 
 ## Where things are
 
-`sections/payroll/engine/` has the server side. `timecards.py` works out hours and overtime, and `paytypes.py` the extra pay. `paycheck.py` works out one paycheck, with `federal.py` and `places.py` for taxes. `runs.py` handles pay runs, `posting.py` writes the entries, `corrections.py` finds the difference of corrected time, `leave.py` works out leave balances, `quarters.py` and `irs_forms.py` make the quarterly returns, `w2.py` makes the W-2s, and `numbers.py` is the only file that reads full Social Security numbers. The tax figures are in `sections/payroll/taxes/`, one line per place. The calculator is in `sections/payroll/calculator/` and `web/src/calculator/`. The other screens are in `web/src/payroll/`, and the tables in `database/011_payroll.sql` to `015_leave_and_benefits.sql` and `018_pay_types.sql`.
+`sections/payroll/engine/` has the server side. `timecards.py` works out hours and overtime, and `paytypes.py` the extra pay. `paycheck.py` works out one paycheck, with `federal.py` and `places.py` for taxes. `runs.py` handles pay runs, `posting.py` writes the entries, `calendars.py` has the pay period codes, `corrections.py` finds the difference of corrected time, `retro.py` the one of a pay change, `taxfile.py` is Update Tax Data, `leave.py` works out leave balances, `quarters.py` and `irs_forms.py` make the quarterly returns, `w2.py` makes the W-2s, and `numbers.py` is the only file that reads full Social Security numbers. The tax figures are in `sections/payroll/taxes/`, one line per place. The calculator is in `sections/payroll/calculator/` and `web/src/calculator/`. The other screens are in `web/src/payroll/`, and the tables in `database/011_payroll.sql` to `015_leave_and_benefits.sql`, `018_pay_types.sql`, `020_pay_periods_and_retro_pay.sql` and `021_tax_updates.sql`.

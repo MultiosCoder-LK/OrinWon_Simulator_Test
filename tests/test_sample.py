@@ -63,7 +63,7 @@ def test_payroll_paid_everyone_and_left_one_period_to_do(db):
 
 def test_returns_are_filed_and_w2s_can_be_made(db):
     for number in (1, 2, 3):
-        overview = quarters.overview(db, quarters.read(2026, number), TODAY)
+        overview = quarters.overview(db, quarters.read(db, 2026, number), TODAY)
         assert len(overview["forms"]) == 5 and all(form["filed"] for form in overview["forms"])
         assert overview["waiting"] == [] and overview["schedule"]["kind"] == "monthly"
         assert all(not form["problems"] for form in overview["forms"])

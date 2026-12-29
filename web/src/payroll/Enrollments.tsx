@@ -82,7 +82,7 @@ export function Enrollments({ employee }: { employee: Enrolled }) {
     <section className="plan-card">
       <div className="card-head">
         <h3>Benefits and deductions</h3>
-        <button type="button" className="button button-quiet" disabled={active.length === 0} onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button button-quiet" disabled={active.length === 0} onClick={() => setEditing("new")}>
           Enroll
         </button>
       </div>
@@ -101,7 +101,7 @@ export function Enrollments({ employee }: { employee: Enrolled }) {
           today={basics.today}
           actions={(row) => (
             <div className="item-actions">
-              <button type="button" className="text-button" onClick={() => setEditing(row)}>
+              <button data-writes type="button" className="text-button" onClick={() => setEditing(row)}>
                 Edit
               </button>
               <Ask

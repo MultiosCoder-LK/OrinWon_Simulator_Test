@@ -9,14 +9,13 @@ import type { Accounts } from "./types";
 
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-/** Pay periods, how time is counted, and where paychecks are paid from. */
+/** How time is counted, and where paychecks are paid from. */
 export function SettingsView() {
   const { path, basics, revision, reload } = usePay();
   const { settings } = basics;
   const { data } = useLoaded<Accounts>(`${path}/accounts`, revision);
   const [typed, setTyped] = useState({
     ...settings,
-    pay_delay: String(settings.pay_delay),
     weekly_overtime: String(settings.weekly_overtime),
     daily_overtime: String(settings.daily_overtime ?? ""),
     daily_double: String(settings.daily_double ?? ""),
@@ -27,7 +26,6 @@ export function SettingsView() {
     setSaved("");
     setTyped((before) => ({ ...before, ...changes }));
   };
-  const counted = typed.frequency === "weekly" || typed.frequency === "biweekly";
   return (
     <>
       <form
@@ -35,14 +33,14 @@ export function SettingsView() {
         onSubmit={(event) => {
           event.preventDefault();
           void submit(async () => {
-            await post(`${path}/settings`, { ...typed, pay_delay: Number(typed.pay_delay) });
+            await post(`${path}/settings`, typed);
             setSaved("Saved.");
             reload();
           });
         }}
       >
         <Head title="Setup" detail="Timekeeping and Payroll share these settings.">
-          <button className="button" disabled={busy}>
+          <button data-writes className="button" disabled={busy}>
             Save
           </button>
         </Head>
@@ -53,36 +51,8 @@ export function SettingsView() {
           {saved}
         </p>
         <section className="plan-card">
-          <h3>Pay periods</h3>
+          <h3>Paychecks</h3>
           <div className="fields">
-            <Pick
-              label="People are paid"
-              value={typed.frequency}
-              onChange={(frequency) => change({ frequency: frequency as typeof typed.frequency })}
-            >
-              <option value="weekly">Every week</option>
-              <option value="biweekly">Every two weeks</option>
-              <option value="semimonthly">Twice a month, on the 15th and the last day</option>
-              <option value="monthly">Every month</option>
-            </Pick>
-            {counted && (
-              <Field
-                label="A day that a period starts on"
-                type="date"
-                required
-                value={typed.anchor}
-                onChange={(anchor) => change({ anchor })}
-              />
-            )}
-            <Field
-              label="Days from the end to pay day"
-              type="number"
-              min={0}
-              max={30}
-              required
-              value={typed.pay_delay}
-              onChange={(pay_delay) => change({ pay_delay })}
-            />
             <Pick
               label="Paid from"
               value={typed.bank_account_id ?? ""}
@@ -98,6 +68,9 @@ export function SettingsView() {
                 ))}
             </Pick>
           </div>
+          <p className="hint">
+            How often people are paid is under <Go view="periods">Pay periods</Go>.
+          </p>
         </section>
         <section className="plan-card">
           <h3>Counting time</h3>

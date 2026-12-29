@@ -2,7 +2,8 @@ import { explain, post } from "../api";
 import { Head } from "../ledger/Parts";
 import { useLoaded } from "../useLoaded";
 import { useSubmit } from "../useSubmit";
-import { Book, usePay } from "./context";
+import { useRights } from "../rights";
+import { Book, placeOf, usePay } from "./context";
 import type { Accounts } from "./types";
 
 const COSTS = ["expense", "cost_of_sales", "other_expense"];
@@ -10,6 +11,7 @@ const COSTS = ["expense", "cost_of_sales", "other_expense"];
 /** Where each kind of posting goes. An admin can point it at another account. */
 export function AccountsView() {
   const { path, revision, reload } = usePay();
+  const { may } = useRights();
   const { data, error } = useLoaded<Accounts>(`${path}/accounts`, revision);
   const { busy, error: problem, submit } = useSubmit();
   if (error) return <p>{explain(error)}</p>;
@@ -45,7 +47,7 @@ export function AccountsView() {
                       <select
                         className="input"
                         aria-label={`Account for ${row.for}`}
-                        disabled={busy}
+                        disabled={busy || !may("full", placeOf("payroll", "accounts"))}
                         value={row.account_id}
                         onChange={(event) =>
                           void submit(() =>

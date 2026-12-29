@@ -55,16 +55,16 @@ export function ReconciliationView({ id }: { id: string }) {
         <Export from={`reconciliations/${data.id}/export`} params={{}} />
         {!data.finished && (
           <>
-            <button type="button" className="button button-quiet" onClick={() => setAsking("delete")}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setAsking("delete")}>
               Delete
             </button>
-            <button type="button" className="button" disabled={busy || !data.can_finish} onClick={() => void run("finish")}>
+            <button data-writes type="button" className="button" disabled={busy || !data.can_finish} onClick={() => void run("finish")}>
               Finish
             </button>
           </>
         )}
         {data.finished && data.is_latest && basics.can_set_up && (
-          <button type="button" className="button button-quiet" onClick={() => setAsking("reopen")}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setAsking("reopen")}>
             Reopen
           </button>
         )}
@@ -99,7 +99,7 @@ export function ReconciliationView({ id }: { id: string }) {
           <dt>
             Balance on the statement{" "}
             {!data.finished && (
-              <button type="button" className="text-button" onClick={() => setAsking("closing")}>
+              <button data-writes type="button" className="text-button" onClick={() => setAsking("closing")}>
                 Change<span className="visually-hidden"> the statement balance</span>
               </button>
             )}
@@ -221,11 +221,11 @@ function FellOff({
             {status()}
           </p>
           {withFile && (
-            <button type="button" className="button button-quiet" disabled={busy} onClick={onMatchAll}>
+            <button data-writes type="button" className="button button-quiet" disabled={busy} onClick={onMatchAll}>
               Match automatically
             </button>
           )}
-          <button
+          <button data-writes
             type="button"
             className="button"
             disabled={busy || !canMatch}
@@ -341,7 +341,7 @@ function FellOff({
                         <td className="about">
                           {line.description || <span className="hint">No description</span>}
                           {canChange && (
-                            <button type="button" className="text-button" onClick={() => setAdding(line)}>
+                            <button data-writes type="button" className="text-button" onClick={() => setAdding(line)}>
                               Add to ledger<span className="visually-hidden">: {line.description}</span>
                             </button>
                           )}
@@ -417,7 +417,7 @@ function Matched({ data, busy, onUnmatch }: { data: Reconciliation; busy: boolea
               <td className="number">{amount(total(lines) / 100)}</td>
               {!data.finished && (
                 <td className="number">
-                  <button type="button" className="text-button" disabled={busy} onClick={() => onUnmatch(lines[0]!.id)}>
+                  <button data-writes type="button" className="text-button" disabled={busy} onClick={() => onUnmatch(lines[0]!.id)}>
                     {data.has_statement ? "Unmatch" : "Untick"}
                     <span className="visually-hidden"> {lines[0]!.label}</span>
                   </button>

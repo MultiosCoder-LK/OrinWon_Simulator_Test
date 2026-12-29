@@ -33,7 +33,7 @@ export function Documents({ person, own }: { person: Person; own: boolean }) {
             : "Kept encrypted. Each download is noted in the history. What a tax form says is entered in Payroll."
         }
       >
-        <button type="button" className="button" onClick={() => setAdding(true)}>
+        <button data-writes type="button" className="button" onClick={() => setAdding(true)}>
           Upload
         </button>
       </Head>
@@ -78,7 +78,7 @@ export function Documents({ person, own }: { person: Person; own: boolean }) {
                                 Download
                               </a>
                               {!own && (
-                                <button type="button" className="text-button" onClick={() => setDeleting(row)}>
+                                <button data-writes type="button" className="text-button" onClick={() => setDeleting(row)}>
                                   Delete
                                 </button>
                               )}

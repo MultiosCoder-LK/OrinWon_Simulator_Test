@@ -1,0 +1,53 @@
+/* Travel & Expense. It builds on the styles of the accounting system. */
+.travel h2, .travel h3, .travel h4 { margin: 0; }
+.travel-starts { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.travel-starts > * { display: grid; justify-items: start; gap: 4px; padding: 18px 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.travel-starts > *:hover { border-color: var(--accent); background: var(--tint); }
+.travel-starts svg { margin-bottom: 8px; color: var(--accent); }
+.travel-starts strong { font-size: 1.0625rem; }
+.travel-starts span:not(.travel-count) { color: var(--muted); font-size: 0.9375rem; }
+.travel-count { display: inline-block; min-width: 24px; margin-left: 4px; padding: 0 7px; border-radius: 12px; background: var(--accent); color: var(--on-accent); font-size: 0.875rem; text-align: center; }
+.travel-count.travel-none { background: var(--tint-strong); color: var(--ink); }
+.travel-wide { grid-column: 1 / -1; }
+
+.travel-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+.travel-rows li { display: flex; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+.travel-rows li:first-child { border-top: 0; }
+.travel-rows li > div:first-child { display: grid; justify-items: start; gap: 2px; min-width: 0; overflow-wrap: anywhere; }
+.travel-rows a, .travel-rows div > .text-button:first-child { font-weight: 600; text-decoration: none; text-align: left; }
+.travel-rows a:hover { text-decoration: underline; }
+.travel-rows .text-button:disabled { color: inherit; cursor: default; }
+.travel-rows strong { font-variant-numeric: tabular-nums; }
+.travel-end { display: grid; justify-items: end; align-content: start; gap: 4px; flex: none; }
+.travel-receipt, .travel-flag { display: inline-flex; align-items: center; gap: 6px; font-size: 0.9375rem; }
+.travel-receipt svg, .travel-flag svg { flex: none; }
+
+.travel-draft { background: var(--changed); }
+.travel-returned { background: color-mix(in srgb, var(--worse) 12%, var(--surface)); color: var(--worse); }
+.travel-approved, .travel-to_pay, .travel-paid { background: color-mix(in srgb, var(--better) 14%, var(--surface)); color: var(--better); }
+.travel .pill { white-space: nowrap; font-weight: 500; }
+
+.travel-progress { display: flex; flex-wrap: wrap; gap: 8px 0; margin: 0 0 6px; padding: 0; list-style: none; }
+.travel-progress li { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.travel-progress li + li::before { content: ""; width: 28px; height: 2px; margin: 0 4px 0 12px; background: var(--line-strong); }
+.travel-progress li > span:first-of-type { display: grid; place-items: center; width: 26px; height: 26px; border: 1.5px solid var(--line-strong); border-radius: 50%; font-size: 0.8125rem; font-weight: 600; }
+.travel-progress .done { color: var(--ink); }
+.travel-progress .done > span:first-of-type { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
+.travel-progress .now { color: var(--ink); font-weight: 600; }
+.travel-progress .now > span:first-of-type { border-color: var(--accent); color: var(--accent); }
+
+.travel .fields { display: grid; gap: 16px; align-items: start; }
+.travel-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+.travel-files { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.travel-files li { display: flex; align-items: center; gap: 8px; overflow-wrap: anywhere; }
+.travel-history { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.travel-history li { display: grid; gap: 2px; padding-left: 14px; border-left: 2px solid var(--line); }
+.travel-note { white-space: pre-line; overflow-wrap: anywhere; }
+
+@media (max-width: 600px) {
+  .travel-starts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .travel-starts > * { padding: 14px; }
+  .travel-progress { display: grid; }
+  .travel-progress li + li::before { display: none; }
+}

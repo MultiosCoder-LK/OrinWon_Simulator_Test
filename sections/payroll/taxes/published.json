@@ -1,0 +1,6 @@
+{"published": "2026-12-28", "taxes": [
+{"place": "ct", "topic": "unemployment", "year": 2027, "figures": {"base": 27900, "min": 0.1, "max": 9.5, "new": 1.9}, "source": "Connecticut Department of Labor, unemployment tax for 2027", "url": "https://portal.ct.gov/dol/divisions/unemployment-insurance-tax/important-information-regarding-unemployment-insurance-tax-and-benefits-for-2027", "checked": "2026-12-28"},
+{"place": "nc", "topic": "unemployment", "year": 2027, "figures": {"base": 35600, "min": 0.06, "max": 5.76, "new": 1}, "source": "North Carolina Division of Employment Security, Tax Rate Information", "url": "https://www.des.nc.gov/employers/tax-rate-information", "checked": "2026-12-28"},
+{"place": "oh", "topic": "unemployment", "year": 2027, "figures": {"base": 9000, "min": 0.45, "max": 10.05, "new": 2.85}, "source": "Ohio Department of Job and Family Services, 2027 contribution rates with the mutualized rate", "url": "https://dam.assets.ohio.gov/image/upload/jfs.ohio.gov/ouio/uctax/2027RateDetails.pdf", "checked": "2026-12-28"},
+{"place": "or", "topic": "unemployment", "year": 2027, "figures": {"base": 58600, "min": 0.7, "max": 5.4, "new": 2.1}, "source": "Oregon Employment Department, Current Tax Rate, schedule 2", "url": "https://www.oregon.gov/employ/Businesses/Pages/current-tax-rate.aspx", "checked": "2026-12-28"}
+]}

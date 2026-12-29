@@ -69,7 +69,7 @@ export function BudgetPage(props: PageProps) {
   if (!list) return error ? <p>{explain(error)}</p> : null;
   const plan = list.plans.find((known) => String(known.id) === settings.get("plan")) ?? list.plans[0]!;
   return (
-    <div className="plan">
+    <div className={props.page.areas.numbers === "full" ? "plan" : "plan read-only"}>
       <PlanView
         // Another plan has other versions and accounts, so everything on screen starts over.
         key={plan.id}
@@ -164,7 +164,7 @@ function PlanView({ section, page, path: root, plan, list, settings, reloadPlans
           ))}
         </nav>
         {model?.undo && (
-          <button
+          <button data-writes
             type="button"
             className="button button-quiet plan-undo"
             title={`Undo: ${model.undo}`}

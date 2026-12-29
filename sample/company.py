@@ -205,3 +205,16 @@ VENDORS = {
     "Desk and Paper Example Co.": (30, 560, "6700", "Office supplies", 20),
     "Example Mutual Insurance": (15, 4_100, "6800", "Business insurance", 10),
 }
+
+# What their W-9s say: what they are paid for, the kind of business, and whether there is a number yet.
+W9S = {
+    "Harbor Example Properties": ("rents", "partnership", True),
+    "Example HVAC Supply": ("none", "c_corporation", True),
+    "Sample Freight Lines": ("none", "c_corporation", True),
+    "Cloudline Example Hosting": ("services", "c_corporation", True),
+    "Brightside Example Media": ("services", "individual", True),
+    "Example Fleet Fuel": ("none", "c_corporation", True),
+    "Fielding Sample CPAs": ("services", "partnership", True),
+    "Desk and Paper Example Co.": ("none", "s_corporation", True),
+    "Example Mutual Insurance": ("services", "", False),
+}

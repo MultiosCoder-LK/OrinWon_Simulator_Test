@@ -7,6 +7,7 @@ import { useLoaded } from "../useLoaded";
 import { usePay } from "./context";
 import { Ask, Check, Field, Pick } from "./Parts";
 import { CreditReductions, EmployerRates, PlaceTaxes } from "./PlaceTaxes";
+import { TaxUpdate } from "./TaxUpdate";
 import type { LocalTax, Taxes } from "./types";
 
 const FEDERAL: [string, string, "percent" | "money"][] = [
@@ -34,13 +35,14 @@ export function TaxesView() {
   if (!data) return null;
   return (
     <>
+      <TaxUpdate />
       <EmployerRates taxes={data} />
       <PlaceTaxes taxes={data} />
       <Head
         title="Other taxes"
         detail="Add a tax with one rate that isn't built in, such as a city's. It counts for the employees who work in its state."
       >
-        <button type="button" className="button" onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button" onClick={() => setEditing("new")}>
           New tax
         </button>
       </Head>
@@ -74,7 +76,7 @@ export function TaxesView() {
                   <td>{tax.rates[0]?.year}</td>
                   <td>
                     <div className="item-actions">
-                      <button type="button" className="text-button" onClick={() => setEditing(tax)}>
+                      <button data-writes type="button" className="text-button" onClick={() => setEditing(tax)}>
                         Edit
                       </button>
                       <Ask
@@ -94,7 +96,7 @@ export function TaxesView() {
           </table>
         </div>
       )}
-      <Head title="Federal taxes" detail="Built in, from the IRS and the Social Security Administration. Income tax follows Publication 15-T." />
+      <Head title="Federal taxes" detail="From the IRS and the Social Security Administration. Income tax follows Publication 15-T." />
       <div className="table-frame list">
         <table>
           <thead>

@@ -19,10 +19,12 @@ function change(minutes: number): string {
 export function WaitingCorrections({
   waiting,
   first,
+  calendar,
   onPosted,
 }: {
   waiting: NonNullable<Cards["waiting"]>;
   first: string;
+  calendar: number;
   onPosted: (accounts: string[]) => void;
 }) {
   const { path, basics, reload } = usePay();
@@ -39,16 +41,16 @@ export function WaitingCorrections({
           ledger as an entry of its own, and the next pay run picks it up.
         </p>
         {toApprove > 0 && (
-          <button
+          <button data-writes
             type="button"
             className="button button-quiet"
             disabled={busy}
-            onClick={() => void submit(() => post(`${path}/approve-all`, { first }).then(reload))}
+            onClick={() => void submit(() => post(`${path}/approve-all`, { first, calendar }).then(reload))}
           >
             Approve {toApprove} timecard{toApprove === 1 ? "" : "s"}
           </button>
         )}
-        <button type="button" className="button" disabled={waiting.problems.length > 0} onClick={() => setPosting(true)}>
+        <button data-writes type="button" className="button" disabled={waiting.problems.length > 0} onClick={() => setPosting(true)}>
           Post corrections
         </button>
       </div>
@@ -103,7 +105,7 @@ export function WaitingCorrections({
           action="Post"
           wide
           onSubmit={async () => {
-            const done = await post<{ accounts: string[] }>(`${path}/corrections`, { first });
+            const done = await post<{ accounts: string[] }>(`${path}/corrections`, { first, calendar });
             onPosted(done.accounts);
             reload();
           }}

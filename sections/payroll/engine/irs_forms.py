@@ -12,7 +12,7 @@ from pathlib import Path
 from pypdf import PdfReader, PdfWriter
 from pypdf.generic import NameObject
 
-from .quarters import split_address
+from orinwon.addresses import split_address
 
 # The bit of a field's flags that says so.
 COMB = 1 << 24

@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from "react";
+import { useSearchParams } from "react-router";
 import { explain, post, type User } from "./api";
+import { GroupsPanel } from "./GroupsPanel";
 import { useLoaded } from "./useLoaded";
 import { useSubmit } from "./useSubmit";
 import { useTitle } from "./useTitle";
@@ -9,13 +11,33 @@ interface Person extends User {
   created_at: string;
 }
 
-/** Everyone with an account, and what an admin can do for them. */
+const PANELS = { people: "Accounts", groups: "User groups" };
+
 export function AdminPage({ user }: { user: User }) {
+  const [params, setParams] = useSearchParams();
+  const panel = params.get("view") === "groups" ? "groups" : "people";
+  useTitle("Admin page");
+  return (
+    <>
+      <h1>Admin page</h1>
+      <nav className="admin-views" aria-label="Admin page">
+        {(Object.keys(PANELS) as (keyof typeof PANELS)[]).map((key) => (
+          <button key={key} type="button" aria-current={key === panel ? "page" : undefined} onClick={() => setParams(key === "people" ? {} : { view: key })}>
+            {PANELS[key]}
+          </button>
+        ))}
+      </nav>
+      {panel === "groups" ? <GroupsPanel /> : <AccountsPanel user={user} />}
+    </>
+  );
+}
+
+/** Everyone with an account, and what an admin can do for them. */
+function AccountsPanel({ user }: { user: User }) {
   const { data: people, error: loadError } = useLoaded<Person[]>("/api/admin/users");
   const { busy, error, submit } = useSubmit();
   const [outcome, setOutcome] = useState("");
   const [resetting, setResetting] = useState<Person>();
-  useTitle("Admin page");
 
   function run(person: Person, action: "passcode" | "private-key", done: string) {
     setOutcome("");
@@ -29,7 +51,6 @@ export function AdminPage({ user }: { user: User }) {
   if (!people) return null;
   return (
     <>
-      <h1>Admin page</h1>
       <p className="lead">{people.length === 1 ? "1 account" : `${people.length} accounts`}</p>
       <p className="outcome" role="status">
         {outcome}

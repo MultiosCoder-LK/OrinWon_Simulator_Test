@@ -38,7 +38,7 @@ export function QuartersView() {
         title="Quarterly taxes"
         detail="Worked out from finished pay runs, by pay day. You file these yourself with the IRS and each state. Nothing is sent from here."
       >
-        <button type="button" className="button button-quiet" onClick={() => setChoosing(true)}>
+        <button data-writes type="button" className="button button-quiet" onClick={() => setChoosing(true)}>
           Deposit schedule
         </button>
       </Head>

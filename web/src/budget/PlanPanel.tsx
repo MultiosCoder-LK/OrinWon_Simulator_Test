@@ -1,5 +1,6 @@
 import { useCallback, useState } from "react";
-import { explain } from "../api";
+import { ApiError, explain } from "../api";
+import { useRights } from "../rights";
 import { useLoaded } from "../useLoaded";
 import { useSubmit } from "../useSubmit";
 import type { PanelProps } from "./BudgetPage";
@@ -24,9 +25,13 @@ export function PlanPanel(props: PanelProps) {
   const query = new URLSearchParams({ year: String(year), version: String(version.id), by, statement });
   const { data: grid, error } = useLoaded<GridData>(`${path}/grid?${query}`, revision);
 
+  const mayType = useRights().may("full", "finance/budget-and-forecast/numbers");
   const type = useCallback(
-    (entries: Entry[]) => send("cells", { year, version: version.id, entries }),
-    [send, year, version.id],
+    async (entries: Entry[]) => {
+      if (!mayType) throw new ApiError(403, "You can look at these numbers, but not change them.");
+      await send("cells", { year, version: version.id, entries });
+    },
+    [mayType, send, year, version.id],
   );
 
   return (
@@ -48,18 +53,18 @@ export function PlanPanel(props: PanelProps) {
           onChange={(chosen) => settings.set({ by: chosen })}
         />
         <div className="plan-actions">
-          <button type="button" className="button button-quiet" onClick={() => setOpen("import")}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setOpen("import")}>
             Import
           </button>
           <button type="button" className="button button-quiet" onClick={() => setOpen("export")}>
             Export
           </button>
           {version.kind !== "actual" && (
-            <button type="button" className="button button-quiet" onClick={() => setOpen("fill")}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setOpen("fill")}>
               Fill in
             </button>
           )}
-          <button type="button" className="button" onClick={() => setOpen("scenario")}>
+          <button data-writes type="button" className="button" onClick={() => setOpen("scenario")}>
             New scenario
           </button>
         </div>
@@ -74,10 +79,10 @@ export function PlanPanel(props: PanelProps) {
             <strong>{version.name}</strong> is a what-if on the {base.name.toLowerCase()}. What you type here leaves the{" "}
             {base.name.toLowerCase()} as it is.
           </p>
-          <button type="button" className="button button-quiet" onClick={() => setOpen("delete")}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setOpen("delete")}>
             Delete
           </button>
-          <button type="button" className="button button-quiet" onClick={() => setOpen("apply")}>
+          <button data-writes type="button" className="button button-quiet" onClick={() => setOpen("apply")}>
             Apply to {base.name.toLowerCase()}
           </button>
         </div>
@@ -183,7 +188,7 @@ function Welcome({ whole, statement, version, year, send }: WelcomeProps) {
           {error}
         </p>
       </div>
-      <button type="button" className="button" disabled={busy} onClick={() => void submit(() => send("example", { year, version: version.id, statement }))}>
+      <button data-writes type="button" className="button" disabled={busy} onClick={() => void submit(() => send("example", { year, version: version.id, statement }))}>
         Add example numbers
       </button>
     </div>

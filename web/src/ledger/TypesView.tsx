@@ -4,14 +4,15 @@ import { Dialog } from "../budget/Dialog";
 import { NameField, Select } from "../budget/Controls";
 import { post } from "../api";
 import { useSubmit } from "../useSubmit";
-import { Go, useLedger } from "./context";
+import { Go, useLedger, useMay } from "./context";
 import { Head } from "./Parts";
 import type { AccountType } from "./types";
 
 /** The types that accounts can have, and where each puts them on the statements. */
 export function TypesView() {
   const { path, basics, reload } = useLedger();
-  const { types, can_set_up: canSetUp } = basics;
+  const { types } = basics;
+  const canSetUp = useMay()("full", "types");
   const [open, setOpen] = useState<{ type?: AccountType; isDelete?: boolean }>();
   const { busy, error, submit } = useSubmit();
 
@@ -28,7 +29,7 @@ export function TypesView() {
         detail={
           canSetUp
             ? "Types group accounts in lists and on the statements. The ones you add get a total of their own there."
-            : "Only admins can add or change account types."
+            : "Types group accounts in lists and on the statements."
         }
       >
         <Go view="accounts" className="button button-quiet">

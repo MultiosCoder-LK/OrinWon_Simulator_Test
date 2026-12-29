@@ -2,6 +2,7 @@
 
 from sections.finance import section
 
+from .access import AREAS, RULES
 from .routes import make_routes
 
 section.screen(
@@ -10,4 +11,6 @@ section.screen(
     tags=["planning", "what-if", "scenario", "actuals", "variance"],
     screen="budget",
     routes=make_routes,
+    areas=AREAS,
+    rules=RULES,
 )

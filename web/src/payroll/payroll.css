@@ -29,6 +29,9 @@
 .tax-topic h4 { margin: 0 0 8px; font-size: 0.875rem; color: var(--muted); font-weight: 600; }
 .tax-topic summary, .edit-group summary { cursor: pointer; font-weight: 600; }
 .tax-topic p { margin: 0; }
+.tax-finding { display: grid; gap: 6px; padding-top: 12px; border-top: 1px solid var(--line); }
+.tax-compare { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 24px; margin-top: 12px; }
+.tax-compare > div, .tax-finding details > div > div { display: grid; gap: 8px; align-content: start; }
 .figure { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 20px; }
 .figure > span { color: var(--muted); }
 .figure-group { display: grid; gap: 8px; padding-left: 14px; border-left: 2px solid var(--line); }
@@ -90,3 +93,7 @@
 .check-row { display: flex; flex-wrap: wrap; gap: 4px 18px; }
 .day-row > .check-row { grid-column: 1 / -1; }
 .payroll .pill-type { margin-left: 4px; background: color-mix(in srgb, var(--accent) 12%, var(--surface)); color: var(--ink); }
+
+/* Pay periods */
+.payroll .section-head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 8px 20px; margin-bottom: 10px; }
+.payroll .section-head h3 { margin: 0; }

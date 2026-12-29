@@ -12,6 +12,8 @@ from sections.payroll.engine.paycheck import Enrollment, Line, LocalTax, work_ou
 from sections.payroll.engine.people import find_employee
 from sections.payroll.engine.periods import Settings, period_of
 
+from .conftest import join_everyday
+
 BASE = "/api/sections/payroll/payroll"
 LEDGER = "/api/sections/accounting/accounting-system"
 PEOPLE = "/api/sections/hr/populus"
@@ -232,12 +234,18 @@ class Payroll:
             shifts = [{"labor_id": labor, "starts": starts, "stops": stops}]
             self.post(f"timecards/{employee}/day", {"day": day, "shifts": shifts})
 
-    def export(self, first):
-        self.post("approve-all", {"first": first})
-        return self.post("exports", {"first": first})
+    def export(self, first, calendar=None):
+        self.post("approve-all", {"first": first, "calendar": calendar})
+        return self.post("exports", {"first": first, "calendar": calendar})
 
-    def run(self, first="2026-11-23", pay_day="2026-12-11"):
-        return self.post("runs", {"kind": "regular", "first": first, "pay_day": pay_day})["id"]
+    def run(self, first="2026-11-23", pay_day="2026-12-11", calendar=None):
+        return self.post("runs", {"kind": "regular", "first": first, "pay_day": pay_day, "calendar": calendar})["id"]
+
+    def pay_every(self, frequency, id=None, **changes):
+        """Change the pay period code that is there already."""
+        row = next(row for row in self.get("calendars") if id in (None, row["id"]))
+        form = {name: row[name] for name in ("code", "name", "anchor", "pay_delay", "active")} | {"frequency": frequency, **changes}
+        return self.post(f"calendars/{row['id']}", form)["id"]
 
     def lines(self, transaction):
         """What an entry did, by account name. Debits are above zero."""
@@ -254,6 +262,7 @@ def payroll(sam, pool):
         db.execute("TRUNCATE ledger_transactions, ledger_parties, ledger_reconciliations CASCADE")
         db.execute("TRUNCATE pay_employees, pay_labor, pay_plans, pay_taxes, pay_runs, pay_exports CASCADE")
         db.execute("TRUNCATE hr_locations, hr_grades, hr_agreements, pay_types CASCADE")
+        join_everyday(db)  # Emptying the employees empties the groups too.
         db.execute("DELETE FROM ledger_accounts WHERE id IN (SELECT account_id FROM pay_accounts)")
         db.execute("DELETE FROM pay_leave_types WHERE code LIKE 'L%'")
         db.execute("DELETE FROM pay_leave_rules")
@@ -261,6 +270,12 @@ def payroll(sam, pool):
         db.execute("UPDATE ledger_settings SET closed_through = NULL")
         db.execute("DELETE FROM pay_settings")
         db.execute("INSERT INTO pay_settings DEFAULT VALUES")
+        db.execute("DELETE FROM pay_calendar_days")
+        db.execute("DELETE FROM pay_calendars WHERE id > (SELECT min(id) FROM pay_calendars)")
+        db.execute(
+            "UPDATE pay_calendars SET code = 'BIWEEKLY', name = 'Every two weeks', frequency = 'biweekly', anchor = '2026-01-05', "
+            "pay_delay = 5, active = true"
+        )
         db.execute("UPDATE users SET admin_fl = 'Y'")
     yield Payroll(sam[0], pool)
     # Leave the chart of accounts as other tests expect it.
@@ -277,7 +292,7 @@ def test_only_admins_see_everyone(payroll):
         db.execute("UPDATE users SET admin_fl = 'N'")
     for path in ("employees", "runs", "owed", "accounts", "plans", "taxes", "timecards?first=2026-11-23"):
         assert payroll.site.get(f"{BASE}/{path}").status_code == 403, path
-    assert "admins" in payroll.refused("example", status=403)
+    assert "An admin can" in payroll.refused("example", status=403)
     basics = payroll.get("basics")
     assert basics["me"] is None and "employees" not in basics and basics["labor"] == []
     assert payroll.site.get(f"{BASE}/me").status_code == 400
@@ -431,7 +446,8 @@ def test_halfway_salary_and_raises(payroll):
     form = {"kind": "hourly", "rate": "25", "starts": "2026-11-30", "reason": "Raise"}
     payroll.post(f"people/{raised}/pay", form, PEOPLE)
     payroll.export("2026-11-23")
-    assert "exported" in payroll.refused(f"people/{raised}/pay", form | {"rate": "30"}, PEOPLE)
+    salary = form | {"kind": "salary", "rate": "60,000"}
+    assert "hourly pay and a salary" in payroll.refused(f"people/{raised}/pay", salary, PEOPLE)
     checks = payroll.get(f"runs/{payroll.run()}")["checks"]
     assert [check["gross"] for check in checks] == [1000, 40 * 20 + 40 * 25]
 
@@ -547,16 +563,14 @@ def test_closed_books_stop_payroll(payroll):
 
 
 def test_setup_rules(payroll):
-    settings = {"frequency": "weekly", "anchor": "2026-01-05", "pay_delay": 3, "week_start": 6, "rounding": 15, "weekly_overtime": "40"}
+    settings = {"week_start": 6, "rounding": 15, "weekly_overtime": "40"}
     payroll.post("settings", settings | {"daily_overtime": "8", "daily_double": "12"})
     assert payroll.get("basics")["settings"]["daily_overtime"] == 8
     assert "after overtime" in payroll.refused("settings", settings | {"daily_overtime": "8", "daily_double": "8"})
     office = payroll.post("labor", {"code": "100", "name": "Office"})["id"]
     assert "three digits" in payroll.refused("labor", {"code": "1", "name": "Shop"})
     payroll.hire("Eve", office, "52000", "salary")
-    payroll.run("2026-12-07", "2026-12-18")
-    assert "can't change" in payroll.refused("settings", settings | {"frequency": "monthly"})
-    payroll.post("settings", settings | {"anchor": "2026-12-14"})
+    payroll.run("2026-12-07", "2026-12-25")
     assert "tax tables" in payroll.refused("runs", {"kind": "extra", "pay_day": "2031-01-01"})
 
 

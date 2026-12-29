@@ -246,7 +246,8 @@ def test_old_time_keeps_its_agreement_and_its_rate(crew):
 def test_a_week_that_two_periods_share(crew):
     """What is paid for both parts comes to what the whole week is worth."""
     settings = crew.get("basics")["settings"]
-    crew.post("settings", {**settings, "frequency": "semimonthly", "weekly_overtime": "40", "daily_overtime": "8", "daily_double": ""})
+    crew.pay_every("semimonthly")
+    crew.post("settings", {**settings, "weekly_overtime": "40", "daily_overtime": "8", "daily_double": ""})
     crew.post(*day(crew, crew.ann, "2026-11-30", "08:00", "18:00", [crew.hazard]))
     for when in ("2026-12-01", "2026-12-02", "2026-12-03", "2026-12-04"):
         crew.post(*day(crew, crew.ann, when, "08:00", "18:00"))
@@ -278,4 +279,4 @@ def test_what_admins_can_change(crew):
     with crew.pool.connection() as db:
         db.execute("UPDATE users SET admin_fl = 'N'")
     assert crew.site.get(f"{BASE}/pay-types").status_code == 403
-    assert "admins" in crew.refused("pay-types", form, status=403)
+    assert "An admin can" in crew.refused("pay-types", form, status=403)

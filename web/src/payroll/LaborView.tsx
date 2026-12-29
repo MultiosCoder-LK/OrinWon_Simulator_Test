@@ -16,7 +16,7 @@ export function LaborView() {
         title="Labor accounts"
         detail="What hours are charged to, such as a team, a place or a project. Each gets its own wage accounts in the ledger."
       >
-        <button type="button" className="button" onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button" onClick={() => setEditing("new")}>
           New labor account
         </button>
       </Head>
@@ -46,7 +46,7 @@ export function LaborView() {
                   <td>{`${labor.direct ? 50 : 60}1${labor.code}`}</td>
                   <td>
                     <div className="item-actions">
-                      <button type="button" className="text-button" onClick={() => setEditing(labor)}>
+                      <button data-writes type="button" className="text-button" onClick={() => setEditing(labor)}>
                         Edit
                       </button>
                       <Ask

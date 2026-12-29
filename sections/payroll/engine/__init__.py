@@ -2,6 +2,7 @@
 
 from sections.payroll import section
 
+from .access import PAY_AREAS, RULES, TIME_AREAS
 from .routes import make_routes
 
 section.screen(
@@ -10,6 +11,9 @@ section.screen(
     tags=["time clock", "timecard", "timesheet", "hours", "overtime", "labor account", "attendance"],
     screen="time",
     routes=make_routes,
+    areas=TIME_AREAS,
+    rules=RULES,
+    own=True,
 )
 section.screen(
     "Payroll",
@@ -17,4 +21,7 @@ section.screen(
     tags=["paycheck", "pay run", "salary", "wages", "withholding", "401k", "benefits", "pay statement"],
     screen="payroll",
     routes=make_routes,
+    areas=PAY_AREAS,
+    rules=RULES,
+    own=True,
 )

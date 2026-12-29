@@ -32,7 +32,7 @@ export function SetupView() {
 
   return (
     <>
-      <Head title="Setup" detail={basics.can_set_up ? undefined : "Only admins can change the company and closed months."} />
+      <Head title="Setup" />
       <form
         onSubmit={(event) => {
           event.preventDefault();
@@ -69,12 +69,12 @@ export function SetupView() {
           <div className="plan-bar">
             <DayInput label="Closed through" value={closed} onChange={setClosed} />
             {(!settings.closed_through || settings.closed_through < lastMonth) && (
-              <button type="button" className="button button-quiet" onClick={() => void save(lastMonth)}>
+              <button data-writes type="button" className="button button-quiet" onClick={() => void save(lastMonth)}>
                 Close through {showDay(lastMonth)}
               </button>
             )}
             {settings.closed_through && (
-              <button type="button" className="button button-quiet" onClick={() => void save("")}>
+              <button data-writes type="button" className="button button-quiet" onClick={() => void save("")}>
                 Reopen everything
               </button>
             )}
@@ -85,7 +85,7 @@ export function SetupView() {
           <p className="saved" role="status">
             {saved}
           </p>
-          <div>
+          <div data-writes>
             <button className="button">Save</button>
           </div>
         </fieldset>
@@ -101,7 +101,7 @@ export function SetupView() {
           <h3>Example numbers</h3>
           <p className="hint">Removes the made-up company's transactions, customers and vendors. What you entered stays.</p>
           <div>
-            <button type="button" className="button button-quiet" onClick={() => setRemoving(true)}>
+            <button data-writes type="button" className="button button-quiet" onClick={() => setRemoving(true)}>
               Remove example numbers
             </button>
           </div>

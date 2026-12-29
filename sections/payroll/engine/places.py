@@ -8,6 +8,8 @@ admin's correction in pay_tax_figures counts instead of them. See docs/payroll.m
     unemployment  the wage base, the range of rates and the rate for new employers
     programs      disability, family leave and other taxes that a state collects from pay
     local         cities, counties and transit districts
+    federal       what employers withhold and pay everywhere, for the place us
+    reductions    states whose employers owe more federal unemployment tax
 
 A year without figures of its own uses the latest earlier year, and the pay run says so.
 """
@@ -16,7 +18,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_CEILING, Decimal
-from functools import cache
+from functools import cache, cached_property
 from pathlib import Path
 
 from psycopg import Connection
@@ -24,13 +26,14 @@ from psycopg.types.json import Jsonb
 
 from orinwon.pages import InputError
 
+from . import federal
 from .federal import ZERO, cents
 from .paycheck import Line
 
 FOLDER = Path(__file__).parent.parent / "taxes"
 FIRST_YEAR, LAST_YEAR = 2020, 2027
 # What payroll works with, and an admin can correct. A program's topic is program:sdi.
-TOPICS = ("withholding", "unemployment", "program", "local")
+TOPICS = ("law", "federal", "reductions", "withholding", "unemployment", "program", "local")
 # Places whose wage taxes don't leave out what goes into a 401(k), or into health plans.
 TAXES_401K = {"pa", "mo", "de"}
 TAXES_ALL = {"ky"}
@@ -129,6 +132,16 @@ class Figures:
                 own = own | later
         return own, year
 
+    @cached_property
+    def federal(self) -> federal.Year:
+        return _year_of(self.changed, self.day.year)
+
+    def law(self, state: str) -> dict:
+        """The yearly income tax, which may lack what isn't published."""
+        if change := self.changed.get((state, "law", self.day.year)):
+            return change["figures"]
+        return built_in("law")[state].get("years", {}).get(str(self.day.year), {})
+
     def employer_rate(self, state: str) -> tuple[Decimal | None, int | None]:
         year = max((year for at, year in self.rates if at == state and year <= self.day.year), default=None)
         return (self.rates[state, year], year) if year else (None, None)
@@ -136,6 +149,11 @@ class Figures:
 
 def _source(place: str, topic: str) -> dict:
     kind, _, code = topic.partition(":")
+    if kind in ("federal", "reductions"):
+        years = federal.FIGURES if kind == "federal" else federal.CREDIT_REDUCTIONS
+        return {str(year): own for year, own in years.items()} if place == "us" else {}
+    if kind == "law":
+        return built_in("law").get(place, {}).get("years", {})
     if kind == "program":
         return built_in("programs").get(place, {}).get(code, {}).get("years", {})
     if kind == "local":
@@ -146,13 +164,13 @@ def _source(place: str, topic: str) -> dict:
 def is_known(topic: str, figures: dict) -> bool:
     if topic == "unemployment":
         return figures.get("base") is not None
-    return bool(figures) and not figures.get("missing")
+    return topic == "reductions" or (bool(figures) and not figures.get("missing"))
 
 
-def load_changes(db: Connection) -> dict[tuple[str, str, int], dict]:
+def load_changes(db: Connection, place: str | None = None) -> dict[tuple[str, str, int], dict]:
     return {
         (row["place"], row["topic"], row["year"]): row | {"figures": _decimals(row["figures"])}
-        for row in db.execute("SELECT * FROM pay_tax_figures")
+        for row in db.execute("SELECT * FROM pay_tax_figures WHERE place = coalesce(%s, place)", (place,))
     }
 
 
@@ -164,6 +182,39 @@ def _decimals(value):
     if isinstance(value, list):
         return [_decimals(each) for each in value]
     return Decimal(str(value))
+
+
+# Federal years
+
+
+def _year_of(changed: dict, year: int) -> federal.Year:
+    own, law = changed.get(("us", "federal", year)), changed.get(("us", "law", year))
+    if year in federal.YEARS and not own and not law:
+        return federal.YEARS[year]
+    figures = own["figures"] if own else federal.FIGURES.get(year)
+    laws = law["figures"] if law else built_in("law")["us"]["years"].get(str(year))
+    if not figures or not laws:
+        raise InputError(
+            f"There are federal tax tables for {min(federal.YEARS)} to {max(federal.YEARS)}, so the pay day can't be in {year}. "
+            "Update Tax Data on the Taxes page adds later years."
+        )
+    return federal.build(figures, laws["rates"])
+
+
+def find_year(db: Connection, year: int) -> federal.Year:
+    return _year_of(load_changes(db, "us"), year)
+
+
+def load_years(db: Connection) -> dict[int, federal.Year]:
+    """Every year with federal tables, built in or entered."""
+    changed = load_changes(db, "us")
+    entered = {year for _, topic, year in changed if topic == "federal" and ("us", "law", year) in changed}
+    return {year: _year_of(changed, year) for year in sorted(entered | set(federal.YEARS))}
+
+
+def credit_reductions(db: Connection) -> dict[int, dict]:
+    changed = {year: row["figures"] for (_, topic, year), row in load_changes(db, "us").items() if topic == "reductions"}
+    return dict(sorted((federal.CREDIT_REDUCTIONS | changed).items()))
 
 
 def state_name(state: str) -> str:
@@ -332,7 +383,7 @@ def work_out(
     if has_income_tax:
         own, formula_year = figures.find(state, "withholding")
         if own is None:
-            law = built_in("law")[state]["years"].get(str(day.year), {})
+            law = figures.law(state)
             if law.get("rates"):
                 own = from_law(law)
                 warnings.append(
@@ -410,7 +461,7 @@ def work_out(
         key = f"local:{place}"
         if not rates and (yearly := about.get("law", {}).get(str(day.year))):
             # The city's yearly tax, with the state's standard deduction.
-            standard = built_in("law")[about["state"]]["years"][str(day.year)].get("standard") or ZERO
+            standard = figures.law(about["state"]).get("standard") or ZERO
             rates, year = {"brackets": yearly, "std": standard}, day.year
             warnings.append(f"{about['name']}'s withholding table of {day.year} isn't built in, so its yearly brackets were used.")
         if not rates:
@@ -467,19 +518,19 @@ HIDDEN = {"note", "new_note", "missing", "source", "sources"}
 OPTIONAL = {"cap", "min", "max", "new"}
 
 
-def _numbers(value, where: str = "") -> None:
+def _numbers(value, where: str = "", optional: bool = False) -> None:
     """Refuse anything that the calculation can't use."""
     if isinstance(value, dict):
         for name, each in value.items():
             if name not in HIDDEN:
-                _numbers(each, name)
+                _numbers(each, name, optional)
     elif isinstance(value, list):
         if isinstance(value[0] if value else None, list) and len({len(row) for row in value}) > 1:
             raise InputError("Fill in every figure.")
         for each in value:
-            _numbers(each, "")
+            _numbers(each)
     elif value is None:
-        if where not in OPTIONAL:
+        if where not in OPTIONAL and not optional:
             raise InputError("Fill in every figure.")
     elif isinstance(value, bool):
         return
@@ -503,19 +554,35 @@ def check_rows(rows: list) -> None:
         raise InputError("Brackets have to start at 0 and go up.")
 
 
-def save_figures(db: Connection, user_id: int, place: str, topic: str, year: int, figures: dict, source: str) -> None:
+def check_figures(place: str, topic: str, year: int, figures: dict) -> dict:
+    """The figures without their notes, if payroll can work with them."""
     known = {int(each): own for each, own in _source(place, topic).items() if is_known(topic, own)}
     if not known:
         raise InputError("Payroll doesn't have that tax.")
     if not FIRST_YEAR <= year <= 2100:
         raise InputError(f"Enter a year from {FIRST_YEAR}.")
-    figures = {name: each for name, each in figures.items() if name not in ("source", "sources", "missing", "note", "new_note")}
-    _numbers(figures)
+    figures = {name: each for name, each in figures.items() if name not in HIDDEN}
+    if topic == "reductions":
+        for state, percent in figures.items():
+            if state.lower() not in built_in("law") | {"vi": {}, "pr": {}} or not isinstance(percent, (int, float, Decimal)) or not 0 < percent < 6:
+                raise InputError("Enter states and how many percent more their employers owe.")
+        return figures
+    _numbers(figures, optional=topic == "law")
     if _shape(figures) not in [_shape(own) for own in known.values()]:
         raise InputError("These figures don't fit this tax. Reload the page and start from another year.")
     for name in ("rates", "brackets"):
         for rows in figures.get(name, {}).values():
             check_rows(rows)
+    if place == "us" and topic == "law":
+        # The withholding tables are worked out with these rates.
+        for rows in figures["rates"].values():
+            if [Decimal(str(row[1])) / 100 for row in rows] != federal.PERCENTS[1:]:
+                raise InputError("The federal tax has other rates than 10, 12, 22, 24, 32, 35 and 37%, which payroll can't work with yet.")
+    return figures
+
+
+def save_figures(db: Connection, user_id: int, place: str, topic: str, year: int, figures: dict, source: str) -> None:
+    figures = check_figures(place, topic, year, figures)
     source = " ".join(source.split())
     if not source:
         raise InputError("Say where the figures are from, such as the link to the state's publication.")
@@ -567,6 +634,19 @@ def places() -> list[dict]:
     ]  # fmt: skip
 
 
+FEDERAL_SOURCES = [
+    ["IRS Publication 15-T", "https://www.irs.gov/publications/p15t"],
+    ["IRS Publication 15", "https://www.irs.gov/publications/p15"],
+    ["Social Security Administration", "https://www.ssa.gov/oact/cola/cbb.html"],
+]
+
+
+def _law(place: str, year: int, changed: dict) -> dict | None:
+    if not (change := changed.get((place, "law", year))):
+        return built_in("law")[place].get("years", {}).get(str(year))
+    return change["figures"] | {"changed": {name: change[name] for name in ("source", "at", "user_id")}}
+
+
 def describe(db: Connection, place: str, year: int) -> dict:
     """Everything known about one place in one year."""
     if place not in built_in("law") and place not in built_in("local"):
@@ -602,7 +682,11 @@ def describe(db: Connection, place: str, year: int) -> dict:
         }  # fmt: skip
     about = built_in("law")[place]
     topics = []
-    if place != "us":
+    if place == "us":
+        topics.append(topic("federal", "What employers withhold and pay", "", FEDERAL_SOURCES))
+        if ("us", "reductions", year) in changed:
+            topics.append(topic("reductions", "More federal unemployment tax with Form 940") | {"start": None})
+    else:
         if not about.get("none"):
             topics.append(topic("withholding", "What to withhold from pay"))
         topics.append(topic("unemployment", "State unemployment, paid by the employer"))
@@ -610,5 +694,5 @@ def describe(db: Connection, place: str, year: int) -> dict:
             topics.append(topic(f"program:{code}", program["name"], program.get("note", ""), program["sources"]))
     return {
         "place": place, "name": about["name"], "state": place, "year": year, "none": about.get("none", False),
-        "law": about.get("years", {}).get(str(year)), "topics": topics,
+        "law": _law(place, year, changed), "topics": topics,
     }  # fmt: skip

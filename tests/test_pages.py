@@ -17,7 +17,7 @@ def test_pages_need_a_login(site, path):
 
 def test_tabs(sam):
     names = [s["name"] for s in sam[0].get("/api/sections").json()]
-    assert names == ["Finance", "Accounting", "Payroll", "Reporting", "HR"]
+    assert names == ["Finance", "Accounting", "Payroll", "Travel & Expense", "Reporting", "HR"]
 
 
 def test_loan_payment(sam):

@@ -139,6 +139,8 @@ def remove(db: Connection) -> None:
         "DELETE FROM ledger_applications WHERE payment_id IN (SELECT id FROM ledger_transactions WHERE example)"
     )
     db.execute("DELETE FROM ledger_transactions WHERE example")
+    # Trying out 1099s on them is part of the example too.
+    db.execute("DELETE FROM ledger_1099s WHERE party_id IN (SELECT id FROM ledger_parties WHERE example)")
     db.execute(
         """
         DELETE FROM ledger_parties WHERE example

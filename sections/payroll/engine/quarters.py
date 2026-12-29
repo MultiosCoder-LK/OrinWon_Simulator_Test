@@ -6,19 +6,19 @@ the forms and figures, and can note when they did, so that a later change shows.
 
 import calendar
 import json
-import re
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 
 from psycopg import Connection
 
+from orinwon.addresses import split_address
 from orinwon.pages import InputError
 
 from . import numbers, places, posting, runs
-from .federal import cents, find_year
+from .federal import cents
 from .paycheck import CAFETERIA, adds_hours, kind_of
-from .people import STATES, load_employees
+from .people import load_employees
 from .places import built_in, state_name
 from .w2 import Sums, employer
 
@@ -159,7 +159,7 @@ def _lines_941(db: Connection, quarter: Quarter, checks: list[Check] | None = No
     checks = _checks(db, quarter.first, quarter.last) if checks is None else checks
     if not checks:
         return dict.fromkeys(LINES, ZERO), {}
-    year, sums = find_year(quarter.year), Sums()
+    year, sums = places.find_year(db, quarter.year), Sums()
     days: dict[date, Decimal] = {}
     for check in checks:
         sums.add_check(check.lines)
@@ -290,19 +290,6 @@ def _common_problems(db: Connection, quarter: Quarter, today: date) -> list[str]
     ):
         problems.append(f"PR{run['number']} with pay day {run['pay_day']:%B %-d} isn't finished, so it isn't in these figures.")
     return problems
-
-
-def split_address(typed: str) -> dict[str, str] | None:
-    """Street, city, state and ZIP code of an address in two lines or with commas."""
-    parts = [part.strip() for part in re.split(r"[\n,]+", typed) if part.strip()]
-    if len(parts) < 2:
-        return None
-    end = re.fullmatch(r"(?:(.+?)\s+)?([A-Za-z]{2})\s+(\d{5}(?:-\d{4})?)", parts[-1])
-    if not end or end[2].upper() not in STATES:
-        return None
-    street = parts[:-1]
-    city = end[1] or (street.pop() if len(street) > 1 else "")
-    return {"street": ", ".join(street), "city": city, "state": end[2].upper(), "zip": end[3]} if city else None
 
 
 def form_941(db: Connection, quarter: Quarter, today: date) -> dict:
@@ -475,8 +462,8 @@ def newest(db: Connection, today: date) -> Quarter:
     return now
 
 
-def read(year: int, number: int) -> Quarter:
-    find_year(year)
+def read(db: Connection, year: int, number: int) -> Quarter:
+    places.find_year(db, year)
     if number not in range(1, 5):
         raise InputError("Choose a quarter from 1 to 4.")
     return Quarter(year, number)

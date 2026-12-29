@@ -16,6 +16,7 @@ Each one is a set of lines whose debits and credits are equal. A journal entry s
 
 - **Payments** are records of money that moved elsewhere. Each pays one or more invoices or bills, in full or in part, up to what is left.
 - **Changing**: journal entries, invoices and bills can be edited. A payment can't, so void it and enter it again. An invoice's total can't go below what is already paid.
+- **Expense reports** from Travel & Expense post a bill and a journal entry when they are approved. Undo the approval there to void them. See [travel-and-expense.md](travel-and-expense.md).
 - **Voiding** takes a transaction out of every balance. It stays on record with its number. An invoice or bill with payments can be voided once its payments are.
 - **History** on each transaction says who created, changed or voided it, and what was there before.
 - **Opening balances** go into a journal entry. Its lines can come from an Excel or CSV file with the columns Account, Debit and Credit, or Account and Amount. Enter unpaid invoices and bills one by one instead of as one amount, so that payments can be matched to them.
@@ -56,9 +57,24 @@ Every report and list can be exported as Excel or CSV.
 - **The first one** starts from the ledger's balance before its first day, so everything earlier counts as reconciled. Each later one starts where the last one ended.
 - **After finishing**, its transactions can't be changed or voided. An admin can reopen an account's latest reconciliation.
 
+## Vendor 1099s
+
+The **1099s** tab works out who gets a Form 1099-NEC or 1099-MISC for 2020 to 2027, and prints them on the IRS's own PDF forms.
+
+- **What counts** is what was paid in the year, by the day of the bill payment. A part payment is spread over the lines of its bill. Payments from a credit card account are left out, because the card company reports those on Form 1099-K.
+- **Which box** follows the account of the bill's line when the account has one under Accounts, and otherwise what the vendor is paid for. Things that are kept or sold are left out.
+- **Who gets one** follows the vendor's W-9, on the vendor's page. Corporations only get one for medical payments, legal services and settlements.
+- **Limits** for services, rent and most other payments are $600 up to 2025, $2,000 for 2026 (the One Big Beautiful Bill Act) and $2,100 for 2027. Royalties stay at $10, and settlements paid to an attorney at $600. Some states have lower limits, which this doesn't check.
+- **New boxes since 2026** for cash tips, the tipped occupation code and overtime are filled in by hand on the vendor's 1099.
+- **Issuing** keeps the forms as they are. When a payment changes later, the vendor shows as changed. Issuing again marks the new form as corrected. Take back is for forms that nobody has yet.
+- **Printing** gives Copy B with its instructions, and Copy 2 when there is state income. The vendor's number is masked, which the IRS allows. The copies for a state have the full number, and only admins can print them.
+- **Filing** happens elsewhere. The IRS doesn't accept a printed Copy A from a PDF. Use its free website IRIS, with the download that has full numbers, or its red paper forms. From 10 returns a year, W-2s included, it has to be online.
+
+Payments made by journal entry aren't counted. The vendor's 1099 says so when an entry names them, and the amount can be added by hand.
+
 ## Setup
 
-Only admins can change the chart of accounts, the company's name, the month the fiscal year starts, and which months are closed. Nothing dated in closed months can be added, changed or voided. An account with transactions can be made inactive, but not deleted.
+Only admins, and [user groups](user-groups.md) with full access to those tabs, can change the chart of accounts, the company's name, the month the fiscal year starts, and which months are closed. Nothing dated in closed months can be added, changed or voided. An account with transactions can be made inactive, but not deleted.
 
 **Account types** group accounts in lists and on the statements. Admins can add, rename, reorder and retire them.
 
@@ -76,4 +92,4 @@ Items and inventory counts, purchase and sales orders, credit memos, bank feeds,
 
 ## Code
 
-`sections/accounting/ledger/` has the server side. `books.py` is the only place that writes to the ledger, and `reports.py` works out the statements. `cashflow.py` works out the cash flow statement. `reconcile.py` compares accounts with outside records. The screens are in `web/src/ledger/`, and the tables in `database/007_accounting.sql`, `008_reconciliation.sql`, `009_cash_flow_statement.sql` and `010_account_types.sql`.
+`sections/accounting/ledger/` has the server side. `books.py` is the only place that writes to the ledger, and `reports.py` works out the statements. `cashflow.py` works out the cash flow statement. `vendor_1099s.py` works out the 1099s, `rules_1099.py` has the rules of each year, and `forms_1099.py` fills in the IRS's forms in `sections/accounting/forms/`. `reconcile.py` compares accounts with outside records. The screens are in `web/src/ledger/`, and the tables in `database/007_accounting.sql`, `008_reconciliation.sql`, `009_cash_flow_statement.sql`, `010_account_types.sql` and `022_vendor_1099s.sql`.

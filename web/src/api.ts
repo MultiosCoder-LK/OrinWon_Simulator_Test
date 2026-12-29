@@ -1,4 +1,5 @@
 import { ask } from "./demo/server";
+import type { Level } from "./rights";
 
 export interface User {
   email: string;
@@ -20,6 +21,9 @@ export interface PageCard {
   ready: boolean;
   /** The name of a screen in ToolPage.tsx, or empty for a page that is a form and a result. */
   screen: string;
+  /** What you can do in it, and in each of its tabs. */
+  level: Level;
+  areas: Record<string, Level>;
 }
 
 export interface Section {

@@ -9,6 +9,7 @@ import { Notice } from "./Notice";
 import { PayrollPage } from "./payroll/PayrollPage";
 import { PopulusPage } from "./populus/PopulusPage";
 import { CalculatorPage } from "./calculator/CalculatorPage";
+import { TravelPage } from "./travel/TravelPage";
 import { useLoaded } from "./useLoaded";
 import { useTitle } from "./useTitle";
 
@@ -28,6 +29,7 @@ export function ToolPage({ sections }: { sections: Section[] }) {
   }
   if (page.screen === "calculator") return <CalculatorPage section={section} page={page} path={path} />;
   if (page.screen === "people") return <PopulusPage section={section} page={page} path={path} />;
+  if (page.screen === "travel") return <TravelPage section={section} page={page} path={path} />;
   return (
     <>
       <p className="crumb">

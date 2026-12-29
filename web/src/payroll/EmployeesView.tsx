@@ -154,7 +154,7 @@ function TaxForm({ employee }: { employee: Employee }) {
         <Go tool="time" view="card" params={{ id: employee.id }} className="button button-quiet">
           Timecard
         </Go>
-        <button className="button" disabled={busy}>
+        <button data-writes className="button" disabled={busy}>
           Save
         </button>
       </Head>

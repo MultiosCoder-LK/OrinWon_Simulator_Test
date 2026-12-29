@@ -34,6 +34,10 @@ CODES = {
     "SAL": Code("Salary", 7),
     "BONUS": Code("Bonus", 8, supplemental=True),
     "COMM": Code("Commission", 9, supplemental=True),
+    # The difference that a raise makes to time that was paid already, or the other way round. The IRS counts the
+    # first as supplemental wages (Publication 15, section 7). Both are posted when the pay changes.
+    "RETRO": Code("Retro pay", 0, supplemental=True),
+    "BACK": Code("Pay taken back", 0),
     # Tips that customers paid the company, by card for example, and tips that the employee already has.
     "TIPS": Code("Tips paid with the paycheck", 0, tip=True),
     "CTIPS": Code("Cash tips already received", 0, tip=True),

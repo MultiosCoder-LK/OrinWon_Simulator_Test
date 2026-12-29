@@ -41,7 +41,7 @@ export function PlansView() {
         title="Benefits and deductions"
         detail="Set up each one here, then enroll people on their employee page. Its ledger accounts are created by the first pay run that uses it."
       >
-        <button type="button" className="button" onClick={() => setEditing("new")}>
+        <button data-writes type="button" className="button" onClick={() => setEditing("new")}>
           New benefit
         </button>
       </Head>
@@ -64,7 +64,7 @@ export function PlansView() {
               </p>
             </div>
             <div className="item-actions">
-              <button type="button" className="text-button" onClick={() => setEditing(plan)}>
+              <button data-writes type="button" className="text-button" onClick={() => setEditing(plan)}>
                 Edit
               </button>
               <Ask

@@ -13,7 +13,7 @@ from itertools import count
 from psycopg import Connection
 
 from orinwon.vault import Vault
-from sections.accounting.ledger import books, parties, reconcile
+from sections.accounting.ledger import books, parties, reconcile, vendor_1099s
 from sections.accounting.ledger.books import Header, Line
 from sections.accounting.ledger.chart import load_accounts
 from sections.accounting.ledger.reports import add_months
@@ -28,7 +28,7 @@ from sections.payroll.engine.periods import Period, load_settings, period_of
 
 from . import pdf
 from .company import (
-    ADDRESS, CUSTOMERS, EIN, GRADES, LABOR, LATE, LEAVE, LOCATIONS, MEDICAL, NAME, PAY_TYPES, SCA, STAFF, TAXED, UNEMPLOYMENT, UNION, VENDORS, Employee,
+    ADDRESS, CUSTOMERS, EIN, GRADES, LABOR, LATE, LEAVE, LOCATIONS, MEDICAL, NAME, PAY_TYPES, SCA, STAFF, TAXED, UNEMPLOYMENT, UNION, VENDORS, W9S, Employee,
 )  # fmt: skip
 
 DAY = timedelta(days=1)
@@ -40,6 +40,18 @@ WRITTEN_FOR = 2026
 def build(db: Connection, vault: Vault, user_id: int | None, today: date) -> None:
     # Early in a year there isn't enough to look at, so it starts a year sooner.
     Company(db, vault, user_id, today, today.year if today.month > 3 else today.year - 1).build()
+
+
+def add_w9s(db: Connection, vault: Vault, vendors: dict[str, int], day: date) -> None:
+    """What the vendors' 1099s need. Numbers that start with 00 are never given out."""
+    for number, (name, (box, kind, is_in)) in enumerate(W9S.items(), 1):
+        place = {"street": f"{100 + (number - 1) * 25} Example Street", "room": "", "city": "Baltimore", "state": "MD", "zip": "21202"}
+        vendor_1099s.save_tax(
+            db, vault, vendors[name], f"00-55501{number:02}" if is_in else "", box=box, name=name, **{"class": kind},
+            attorney=False, tin_kind="ein", tip_code="", w9_day=day if is_in else None, **place,
+        )  # fmt: skip
+    payer = vendor_1099s.payer(db)
+    vendor_1099s.save_payer(db, {"MD": "00000000"}, **{key: value for key, value in payer.items() if key != "states"} | {"phone": "410-555-0100"})
 
 
 def holidays(year: int) -> set[date]:
@@ -311,8 +323,8 @@ class Company:
             self.at(end, self.count_owed)
 
     def export(self, period: Period) -> None:
-        timecards.approve_all(self.db, self.user, period.first)
-        timecards.export(self.db, self.user, period.first, self.today)
+        timecards.approve_all(self.db, self.user, self.settings, period.first)
+        timecards.export(self.db, self.user, self.settings, period.first, self.today)
 
     def pay(self, period: Period, number: int) -> None:
         run = runs.start(self.db, self.user, "regular", period.first, period.pay_day)
@@ -338,7 +350,7 @@ class Company:
     def returns(self) -> None:
         """The quarters that are over were filed on time."""
         for number in (1, 2, 3, 4):
-            quarter = quarters.read(self.year, number)
+            quarter = quarters.read(self.db, self.year, number)
             filed = quarter.last + timedelta(days=24)
             if filed <= self.today:
                 for form in quarters.forms(self.db, quarter, self.today):
@@ -362,6 +374,7 @@ class Company:
                 email = f"accounts@{''.join(letter for letter in name.lower() if letter.isalpha())}.example"
                 address = f"{100 + number * 25} Example Street\nBaltimore, MD 21202"
                 self.parties[name] = parties.save(db, None, kind, name, email, f"555-01{80 + number}", address, terms)
+        add_w9s(db, self.vault, self.parties, date(self.year, 1, 5))
         start = date(self.year, 1, 2)
         self.journal(start, "Owner's investment", ("1000", 260_000), ("3000", -260_000))
         self.journal(start, "Bank loan", ("1000", 150_000), ("2700", -150_000))

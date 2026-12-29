@@ -1,12 +1,14 @@
 import { ChevronDown, Plus, Search } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, Navigate } from "react-router";
 import { explain, get, type PageCard, type Section } from "../api";
+import { Tab, useRights } from "../rights";
 import { useLoaded } from "../useLoaded";
 import { AccountsView } from "./AccountsView";
+import { Form1099View, Forms1099View } from "./Forms1099View";
 import { dollars } from "./amounts";
 import { CashView } from "./CashView";
-import { Go, LedgerContext, mayLeave, useLedger, useView, type Ledger } from "./context";
+import { to, Go, LedgerContext, mayLeave, placesOf, useLedger, useMay, useView, type Ledger } from "./context";
 import { EntryView } from "./EntryView";
 import { HomeView } from "./HomeView";
 import { ListView } from "./ListView";
@@ -45,9 +47,32 @@ export function LedgerPage({ section, page, path }: { section: Section; page: Pa
           <span className="company">{ledger.basics.settings.company}</span>
         </header>
         <MenuBar />
-        <View />
+        <Allowed />
       </div>
     </LedgerContext>
+  );
+}
+
+/** The view in the address, or the first one you can open when that is the overview and it isn't for you. */
+function Allowed() {
+  const view = useView();
+  const may = useMay();
+  const { may: mayOpen } = useRights();
+  const name = view.get("view");
+  const kind = view.get("kind");
+  if ((!name || name === "home") && !may("read", "home")) {
+    const first = ["transactions", "parties", "accounts", "1099s", "reconcile", "report", "setup"].find((other) => mayOpen("read", ...placesOf(other)));
+    if (first) return <Navigate to={to(first, first === "parties" ? { kind: may("read", "customer") ? "customer" : "vendor" } : {})} replace />;
+  }
+  // These two have parts of several tabs, and hide what is not for you themselves.
+  if (name === "transaction" || name === "party" || !name || name === "home") return <View />;
+  if (name === "new" && !mayOpen("full", ...placesOf(name, kind))) {
+    return <p className="empty">You don't have access to enter this. An admin can give it to you.</p>;
+  }
+  return (
+    <Tab places={placesOf(name, name === "parties" ? kind || "customer" : kind)}>
+      <View />
+    </Tab>
   );
 }
 
@@ -76,6 +101,10 @@ function View() {
       return <AccountsView />;
     case "types":
       return <TypesView />;
+    case "1099s":
+      return <Forms1099View />;
+    case "1099":
+      return <Form1099View key={`${key}/${view.get("year")}`} id={id} year={view.get("year")} />;
     case "register":
       return <RegisterView />;
     case "reconcile":
@@ -102,6 +131,8 @@ const PLACES: Record<string, string> = {
   party: "lists",
   accounts: "lists",
   types: "lists",
+  "1099s": "1099s",
+  "1099": "1099s",
   register: "reports",
   reconcile: "reconcile",
   reconciliation: "reconcile",
@@ -112,6 +143,12 @@ const PLACES: Record<string, string> = {
 
 function MenuBar() {
   const { get: read } = useView();
+  const may = useMay();
+  const kinds = (Object.keys(KINDS) as Kind[]).filter((kind) => may("read", kind));
+  const parties = (Object.keys(PARTIES) as PartyKind[]).filter((kind) => may("read", kind));
+  const news = (["invoice", "payment", "bill", "bill_payment", "journal"] as Kind[]).filter((kind) => may("full", kind));
+  const newParties = parties.filter((kind) => may("full", kind));
+  const showsReports = may("read", "reports");
   const place = PLACES[read("view")] ?? "home";
   const at = (name: string) => (name === place ? "here" : undefined);
   const drop = (name: string) => (
@@ -126,9 +163,9 @@ function MenuBar() {
         <Go view="home" className={at("home")}>
           Home
         </Go>
-        <Menu label={drop("Transactions")} className={at("transactions")}>
+        {kinds.length > 0 && <Menu label={drop("Transactions")} className={at("transactions")}>
           <Go view="transactions">All transactions</Go>
-          {(Object.keys(KINDS) as Kind[]).map((kind) => (
+          {kinds.map((kind) => (
             <div key={kind} className="menu-row">
               <Go view="transactions" params={{ kind }}>
                 {KINDS[kind].plural}
@@ -138,33 +175,36 @@ function MenuBar() {
               </Go>
             </div>
           ))}
-        </Menu>
-        <Menu label={drop("Lists")} className={at("lists")}>
-          {(Object.keys(PARTIES) as PartyKind[]).map((kind) => (
+        </Menu>}
+        {(parties.length > 0 || may("read", "accounts", "types")) && <Menu label={drop("Lists")} className={at("lists")}>
+          {parties.map((kind) => (
             <Go key={kind} view="parties" params={{ kind }}>
               {PARTIES[kind].plural}
             </Go>
           ))}
           <Go view="accounts">Chart of accounts</Go>
           <Go view="types">Account types</Go>
-        </Menu>
+        </Menu>}
+        <Go view="1099s" className={at("1099s")}>
+          1099s
+        </Go>
         <Go view="reconcile" className={at("reconcile")}>
           Reconcile
         </Go>
-        <Menu label={drop("Reports")} className={at("reports")}>
-          {(Object.keys(REPORTS) as ReportName[]).map((name) => (
+        {(showsReports || may("read", "accounts")) && <Menu label={drop("Reports")} className={at("reports")}>
+          {showsReports && (Object.keys(REPORTS) as ReportName[]).map((name) => (
             <Go key={name} view="report" params={{ name }}>
               {REPORTS[name]}
             </Go>
           ))}
           <Go view="register">Account register</Go>
-        </Menu>
+        </Menu>}
         <Go view="setup" className={at("setup")}>
           Setup
         </Go>
       </div>
       <Finder />
-      <Menu
+      {(news.length > 0 || newParties.length > 0) && <Menu
         className="button with-icon"
         label={
           <>
@@ -173,17 +213,17 @@ function MenuBar() {
           </>
         }
       >
-        {(["invoice", "payment", "bill", "bill_payment", "journal"] as Kind[]).map((kind) => (
+        {news.map((kind) => (
           <Go key={kind} view="new" params={{ kind }}>
             {KINDS[kind].name}
           </Go>
         ))}
-        {(Object.keys(PARTIES) as PartyKind[]).map((kind) => (
+        {newParties.map((kind) => (
           <Go key={kind} view="parties" params={{ kind, add: 1 }}>
             {PARTIES[kind].name}
           </Go>
         ))}
-      </Menu>
+      </Menu>}
     </nav>
   );
 }

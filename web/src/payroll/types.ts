@@ -15,10 +15,60 @@ export interface Labor {
   active: boolean;
 }
 
-export interface Settings {
-  frequency: "weekly" | "biweekly" | "semimonthly" | "monthly";
+export type Frequency = "weekly" | "biweekly" | "semimonthly" | "monthly";
+
+/** A pay period code. */
+export interface CalendarRow {
+  id: number;
+  code: string;
+  name: string;
+  frequency: Frequency;
   anchor: string;
   pay_delay: number;
+  active: boolean;
+}
+
+export interface CalendarSummary extends CalendarRow {
+  words: string;
+  now: Period;
+  next_pay_day: string;
+  people: number;
+}
+
+export interface CalendarDetails extends CalendarRow {
+  words: string;
+  per_year: number;
+  /** Whether something was exported or paid with it. Its pay periods can't change then. */
+  used: boolean;
+  year: number;
+  periods: (Period & { usual: string; moved: boolean; status: "open" | "exported" | "draft" | "final"; run: { id: number; label: string } | null })[];
+  people: {
+    id: number;
+    number: number;
+    name: string;
+    /** The code they have today. */
+    now: string;
+    has: boolean;
+    next: { starts: string; code: string } | null;
+    /** The first day that they can have this code from. */
+    from: string;
+  }[];
+}
+
+/** Retro pay that no finished pay run has paid yet. */
+export interface RetroRow {
+  employee_id: number;
+  name: string;
+  first: string;
+  last: string;
+  periods: number;
+  amount: number;
+  /** The extra pay run that pays it, or none for the next regular one. */
+  run_id: number | null;
+  number: number | null;
+}
+
+export interface Settings {
   week_start: number;
   rounding: number;
   weekly_overtime: number;
@@ -28,9 +78,11 @@ export interface Settings {
   bank_account_id: number | null;
 }
 
-/** What only admins get. */
+/** What people get who can see more than what is about themselves. */
 interface AdminBasics {
   settings: Settings;
+  /** The pay period codes, with their newest pay periods first. */
+  calendars: (CalendarRow & { periods: Period[] })[];
   states: string[];
   filings: Record<string, string>;
   plan_kinds: Record<string, string>;
@@ -40,13 +92,14 @@ interface AdminBasics {
   tip_codes: Record<string, string>;
   /** The kinds of pay that are tips. */
   tips: string[];
-  employees: { id: number; number: number; name: string; ended: string | null; tip_code: string }[];
+  employees: { id: number; number: number; name: string; ended: string | null; tip_code: string; /** The start of their pay period now. */ first: string }[];
   is_empty: boolean;
   has_example: boolean;
 }
 
 export interface Basics extends AdminBasics {
-  is_admin: boolean;
+  /** Whether you can see more here than what is about yourself. */
+  sees_everyone: boolean;
   me: { id: number; name: string; labor_id: number } | null;
   today: string;
   company: string;
@@ -181,6 +234,9 @@ export interface Timecard {
   employee: { id: number; number: number; name: string };
   labor_id: number;
   period: Period;
+  /** Their own pay periods, newest first. Only for admins. */
+  periods?: Period[];
+  calendar?: number;
   days: CardDay[];
   lines: { labor_id: number; code: string; minutes: number; rate: number; amount: number }[];
   problems: string[];
@@ -249,6 +305,8 @@ export interface Run {
   last: string;
   pay_day: string;
   status: "draft" | "final" | "voided";
+  /** The pay period code of a regular one. */
+  calendar_id: number | null;
   entry: Entry | null;
 }
 
@@ -517,6 +575,32 @@ export interface TaxTopic {
   start: Figures | null;
 }
 
+/** Something new for one tax, waiting for a decision. */
+export interface Finding {
+  id: number;
+  topic: string;
+  year: number;
+  title: string;
+  figures: Figures;
+  before: Figures | null;
+  before_year: number | null;
+  source: string;
+  url: string;
+  note: string;
+  decision: "accepted" | "declined" | null;
+}
+
+export interface TaxUpdates {
+  latest: {
+    id: number;
+    /** The day the file is from. */
+    published: string;
+    started_at: string;
+    by: string;
+    places: { place: string; name: string; message: string; confirmed: number; findings: Finding[] }[];
+  } | null;
+}
+
 export interface PlaceTaxes {
   place: string;
   name: string;
@@ -533,6 +617,7 @@ export interface PlaceTaxes {
     note?: string;
     missing?: string[];
     sources?: [string, string][];
+    changed?: { source: string; at: string; by: string };
   } | null;
   topics: TaxTopic[];
 }

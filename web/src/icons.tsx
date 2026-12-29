@@ -1,10 +1,11 @@
-import { BookOpenText, ChartColumn, Folder, House, Landmark, Users, Wallet, type LucideIcon } from "lucide-react";
+import { BookOpenText, ChartColumn, Folder, House, Landmark, Plane, Users, Wallet, type LucideIcon } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
   home: House,
   finance: Landmark,
   accounting: BookOpenText,
   payroll: Wallet,
+  travel: Plane,
   reporting: ChartColumn,
   hr: Users,
 };

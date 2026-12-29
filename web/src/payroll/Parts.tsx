@@ -4,7 +4,8 @@ import { Dialog } from "../budget/Dialog";
 import { amount } from "../ledger/amounts";
 import { showDay } from "../ledger/days";
 import { Menu } from "../ledger/Parts";
-import { Book, usePay } from "./context";
+import { useRights } from "../rights";
+import { Book, placeOf, usePay } from "./context";
 import type { Entry, EntryLine, Period } from "./types";
 
 const HOURS = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -131,8 +132,9 @@ export function LaborOptions({ chosen }: { chosen: number | string }) {
     ));
 }
 
-export function PeriodSelect({ value, onChange }: { value: string; onChange: (first: string) => void }) {
-  const { periods, today } = usePay().basics;
+export function PeriodSelect({ value, onChange, of }: { value: string; onChange: (first: string) => void; of?: Period[] }) {
+  const { periods: mine, today } = usePay().basics;
+  const periods = of ?? mine;
   const id = useId();
   function when(period: Period): string {
     return period.first <= today && today <= period.last ? " (now)" : "";
@@ -146,6 +148,26 @@ export function PeriodSelect({ value, onChange }: { value: string; onChange: (fi
           <option key={period.first} value={period.first}>
             {span(period)}
             {when(period)}
+          </option>
+        ))}
+      </select>
+    </div>
+  );
+}
+
+/** The pay period code to look at. With only one there is nothing to choose. */
+export function CodeSelect({ value, onChange }: { value: number; onChange: (id: number) => void }) {
+  const { calendars } = usePay().basics;
+  const id = useId();
+  const shown = calendars.filter((row) => row.active || row.id === value);
+  if (shown.length < 2) return null;
+  return (
+    <div className="pick">
+      <label htmlFor={id}>Pay period code</label>
+      <select id={id} className="input" value={value} onChange={(event) => onChange(Number(event.target.value))}>
+        {shown.map((row) => (
+          <option key={row.id} value={row.id}>
+            {row.code}
           </option>
         ))}
       </select>
@@ -226,6 +248,7 @@ export function Downloads({
   withNumbers?: boolean;
 }) {
   const { path } = usePay();
+  const { may } = useRights();
   const href = (format: string, more = {}) => `${path}/${from}?${new URLSearchParams({ ...params, format, ...more })}`;
   return (
     <Menu
@@ -243,7 +266,7 @@ export function Downloads({
       <a href={href("csv")} download>
         CSV
       </a>
-      {withNumbers && (
+      {withNumbers && may("full", placeOf("payroll", "w2s"), placeOf("payroll", "quarters")) && (
         <>
           <a href={href("xlsx", { full: "true" })} download>
             Excel with full Social Security numbers
@@ -276,7 +299,7 @@ export function Ask({
   const [asking, setAsking] = useState(false);
   return (
     <>
-      <button type="button" className={className} onClick={() => setAsking(true)}>
+      <button data-writes type="button" className={className} onClick={() => setAsking(true)}>
         {label}
       </button>
       {asking && (

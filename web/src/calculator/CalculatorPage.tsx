@@ -37,12 +37,12 @@ export function CalculatorPage({ section, page, path }: { section: Section; page
 }
 
 function Whose({ basics, path }: { basics: Basics; path: string }) {
-  const { is_admin, me, employees } = basics;
+  const { sees_everyone, me, employees } = basics;
   const [id, setId] = useState(me);
   return (
     <>
       <div className="plan-bar">
-        {is_admin && (
+        {sees_everyone && (
           <div className="whose">
             <Pick label="Whose paycheck" value={id ?? ""} onChange={(next) => setId(next ? Number(next) : null)}>
               <option value="">What if: type any numbers</option>
@@ -54,7 +54,7 @@ function Whose({ basics, path }: { basics: Basics; path: string }) {
             </Pick>
           </div>
         )}
-        {!is_admin && me !== null && (
+        {!sees_everyone && me !== null && (
           <Switch
             label="Start from"
             value={id === null ? "blank" : "mine"}
@@ -62,7 +62,7 @@ function Whose({ basics, path }: { basics: Basics; path: string }) {
             onChange={(next) => setId(next === "mine" ? me : null)}
           />
         )}
-        {!is_admin && me === null && (
+        {!sees_everyone && me === null && (
           <p className="hint">Type any numbers. To start from your own pay, an admin has to connect your login to you as an employee.</p>
         )}
       </div>

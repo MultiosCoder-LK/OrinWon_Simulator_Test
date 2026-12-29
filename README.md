@@ -1,6 +1,6 @@
 # OrinWon demo
 
-A demo of OrinWon, a website for the parts of a business: Finance, Accounting, Payroll, Reporting and HR. It has a made-up company in it to play with: budgets, a year of bookkeeping, timecards, pay runs, leave, benefits and HR records.
+A demo of OrinWon, a website for the parts of a business: Finance, Accounting, Payroll, Travel & Expense, Reporting and HR. It has a made-up company in it to play with: budgets, a year of bookkeeping, timecards, pay runs, leave, benefits, trips, expense reports and HR records.
 
 **Try it:** https://multioscoder-lk.github.io/OrinWon_Simulator_Test/
 
@@ -51,10 +51,10 @@ Any AI agent that can open web links can read it, or look up new figures for it.
 | `web/` | The look of the website (TypeScript, React) |
 | `web/src/demo/` | The start page, the strip at the top, and what runs the server in the browser |
 | `sample/` | The made-up company, the same as in the real website |
-| `demo/` | The demo's two logins, its inbox, and a stand-in for the database driver |
+| `demo/` | The demo's two logins, its inbox, its sample trips, and a stand-in for the database driver |
 | `tests/` | OrinWon's tests |
 
-What the tools do is in [docs/budget-and-forecast.md](docs/budget-and-forecast.md), [docs/accounting.md](docs/accounting.md), [docs/payroll.md](docs/payroll.md) and [docs/populus.md](docs/populus.md). The made-up company is in [docs/sample-data.md](docs/sample-data.md). Adding a page is in [docs/adding-a-page.md](docs/adding-a-page.md).
+What the tools do is in [docs/budget-and-forecast.md](docs/budget-and-forecast.md), [docs/accounting.md](docs/accounting.md), [docs/payroll.md](docs/payroll.md), [docs/travel-and-expense.md](docs/travel-and-expense.md) and [docs/populus.md](docs/populus.md). Who can open what is in [docs/user-groups.md](docs/user-groups.md). The made-up company is in [docs/sample-data.md](docs/sample-data.md). Adding a page is in [docs/adding-a-page.md](docs/adding-a-page.md).
 
 ## How it works
 

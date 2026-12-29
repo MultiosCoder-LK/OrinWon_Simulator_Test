@@ -77,10 +77,11 @@ def delete(db: Connection, id: int) -> None:
     used = db.execute(
         """
         SELECT EXISTS (SELECT FROM ledger_transactions WHERE party_id = %(id)s)
-            OR EXISTS (SELECT FROM ledger_lines WHERE party_id = %(id)s) AS used
+            OR EXISTS (SELECT FROM ledger_lines WHERE party_id = %(id)s)
+            OR EXISTS (SELECT FROM ledger_1099s WHERE party_id = %(id)s) AS used
         """,
         {"id": id},
     ).fetchone()["used"]
     if used:
-        raise InputError(f"{party['name']} has transactions, so they can't be deleted. Make them inactive instead.")
+        raise InputError(f"{party['name']} has transactions or 1099s, so they can't be deleted. Make them inactive instead.")
     db.execute("DELETE FROM ledger_parties WHERE id = %s", (id,))

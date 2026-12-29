@@ -13,11 +13,13 @@ from psycopg import Connection
 from psycopg_pool import ConnectionPool
 from pydantic import BaseModel, Field
 
+from orinwon.access import Level, PageAccess, access_here
 from orinwon.accounts import User
 from orinwon.pages import InputError
 from sections.finance.budget.files import uploaded
 
-from . import books, cashflow, chart, example, files, parties, queries, reconcile, reports
+from . import access as rights
+from . import books, cashflow, chart, example, files, forms_1099, parties, queries, reconcile, reports, vendor_1099s
 from .books import KINDS, Header, Line, read_amount
 
 Name = Annotated[str, Field(max_length=200)]
@@ -83,6 +85,48 @@ class PartyForm(BaseModel):
     address: Text = ""
     terms_days: Annotated[int, Field(ge=0, le=365)] = 30
     active: bool = True
+
+
+class PlaceForm(BaseModel):
+    street: Name = ""
+    room: Name = ""
+    city: Name = ""
+    state: Typed = ""
+    zip: Typed = ""
+
+
+class VendorTaxForm(PlaceForm):
+    """What a vendor's W-9 says. An empty number keeps the one that is there."""
+
+    box: Typed = ""
+    name: Name = ""
+    kind: Typed = ""
+    attorney: bool = False
+    tin_kind: Literal["ein", "ssn"] = "ein"
+    tin: Typed = ""
+    tip_code: Typed = ""
+    w9_day: date | None = None
+
+
+class PayerForm(PlaceForm):
+    name: Name = ""
+    ein: Typed = ""
+    phone: Typed = ""
+    states: dict[Typed, Typed] = {}
+
+
+class BoxesForm(BaseModel):
+    accounts: dict[int, Typed]
+
+
+class Issue1099Form(BaseModel):
+    parties: Annotated[list[int], Field(min_length=1, max_length=5000)]
+
+
+class Entry1099Form(BaseModel):
+    box: Typed
+    amount: Typed
+    note: Name = ""
 
 
 class AccountForm(BaseModel):
@@ -213,6 +257,7 @@ def download(content: bytes, name: str, format: str) -> Response:
 def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     routes = APIRouter()
     SignedIn = Annotated[User, Depends(signed_in)]
+    Here = Annotated[PageAccess, Depends(access_here)]
 
     def reading():
         with pool.connection() as db:
@@ -225,23 +270,19 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
             books.lock(db)
             yield db
 
-    def admin_only(user: SignedIn) -> None:
-        if not user.is_admin:
-            raise HTTPException(403, "Only admins can change the setup.")
-
     # With scope="function" a change is saved before the answer goes out, so the next request sees it.
     Reading = Annotated[Connection, Depends(reading, scope="function")]
     Writing = Annotated[Connection, Depends(writing, scope="function")]
-    admin = APIRouter(dependencies=[Depends(admin_only)])
 
     @routes.get("/basics")
-    def basics(db: Reading, user: SignedIn) -> dict:
+    def basics(db: Reading, access: Here) -> dict:
         """What every screen needs: accounts, customers, vendors and settings."""
         used = db.execute(
             "SELECT EXISTS (SELECT FROM ledger_transactions) AS any, "
             "EXISTS (SELECT FROM ledger_transactions WHERE example) AS example"
         ).fetchone()
         so_far = reports.balances(db, None, None)
+        sees_balances = access.may(Level.READ, "accounts", "reports")
         return tidy(
             {
                 "settings": books.load_settings(db),
@@ -250,7 +291,8 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
                     asdict(account)
                     | {
                         "is_income": account.is_income,
-                        "balance": so_far.get(account.id, books.ZERO) * account.sign,
+                        # Choosing an account needs its name, but not what is in it.
+                        "balance": so_far.get(account.id, books.ZERO) * account.sign if sees_balances else None,
                     }
                     for account in chart.load_accounts(db).values()
                 ],
@@ -264,28 +306,39 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
                 ],
                 # What a new type can be. There is only one of each control account.
                 "bases": {key: base.place for key, base in chart.BASES.items() if key not in chart.CONTROL},
-                "parties": parties.load(db),
+                "parties": [party for party in parties.load(db) if party["kind"] in rights.party_kinds(access)],
                 "is_empty": not used["any"],
                 "has_example": used["example"],
-                "can_set_up": user.is_admin,
+                "can_set_up": access.may(Level.FULL, "setup"),
             }
         )
 
     @routes.get("/home")
-    def home(db: Reading, first: date, last: date) -> dict:
+    def home(db: Reading, access: Here, first: date, last: date) -> dict:
         if last < first:
             raise InputError("The last day can't be before the first.")
-        return tidy(queries.home(db, first, last))
+        return tidy(queries.home(db, first, last, rights.kinds(access)))
 
     @routes.get("/search")
-    def search(db: Reading, q: Name = "") -> list[dict]:
-        return tidy(queries.search(db, q))
+    def search(db: Reading, access: Here, q: Name = "") -> list[dict]:
+        sees_accounts = access.may(Level.READ, "accounts", "reports")
+        return tidy(queries.search(db, q, rights.kinds(access), rights.party_kinds(access), sees_accounts))
 
     # Transactions
+
+    def seen(access: Here, kind: Kind | None = None) -> list[str]:
+        """The kinds to list: the one asked for, or all that they can see."""
+        if kind:
+            access.need(Level.READ, rights.KINDS[kind])
+            return [kind]
+        return rights.kinds(access)
+
+    Seen = Annotated[list[str], Depends(seen)]
 
     @routes.get("/transactions")
     def list_transactions(
         db: Reading,
+        kinds: Seen,
         kind: Kind | None = None,
         status: Status | None = None,
         party: int | None = None,
@@ -294,19 +347,21 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         last: date | None = None,
         page: Annotated[int, Query(ge=1, le=100_000)] = 1,
     ) -> dict:
-        return tidy(queries.transactions(db, kind, status, party, q, first, last, page))
+        return tidy(queries.transactions(db, kinds, status, party, q, first, last, page))
 
     @routes.get("/transactions/{id}")
-    def get_transaction(id: int, db: Reading, request: Request, user: SignedIn) -> dict:
+    def get_transaction(id: int, db: Reading, request: Request, user: SignedIn, access: Here) -> dict:
         found = queries.transaction(db, id, names_for(user, request))
         if not found:
             raise HTTPException(404, "That transaction doesn't exist.")
+        access.need(Level.READ, rights.KINDS[found["kind"]])
         return tidy(found)
 
     @routes.get("/unpaid")
-    def unpaid(db: Reading, party: int, kind: Literal["invoice", "bill"]) -> list[dict]:
+    def unpaid(db: Reading, access: Here, party: int, kind: Literal["invoice", "bill"]) -> list[dict]:
         """What a payment can pay, oldest first."""
-        rows = queries.transactions(db, kind, "unpaid", party, size=None)["rows"]
+        access.need(Level.READ, *(("invoices", "payments") if kind == "invoice" else ("bills", "bill-payments")))
+        rows = queries.transactions(db, [kind], "unpaid", party, size=None)["rows"]
         return tidy(sorted(rows, key=lambda row: (row["due"], row["id"])))
 
     @routes.post("/entries/{kind}")
@@ -327,7 +382,8 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         return {"id": books.pay(db, user.id, header, form.account, amounts)}
 
     @routes.post("/transactions/{id}/void", status_code=204)
-    def void(id: int, form: VoidForm, db: Writing, user: SignedIn) -> None:
+    def void(id: int, form: VoidForm, db: Writing, user: SignedIn, access: Here) -> None:
+        access.need(Level.FULL, rights.KINDS[books.find(db, id)["kind"]])
         books.void(db, user.id, id, form.version)
 
     @routes.post("/journal/read")
@@ -338,15 +394,18 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     # Customers and vendors
 
     @routes.post("/parties")
-    def add_party(form: PartyForm, db: Writing) -> dict:
+    def add_party(form: PartyForm, db: Writing, access: Here) -> dict:
+        access.need(Level.FULL, rights.PARTIES[form.kind])
         return {"id": parties.save(db, None, **form.model_dump())}
 
     @routes.post("/parties/{id}")
-    def save_party(id: int, form: PartyForm, db: Writing) -> dict:
+    def save_party(id: int, form: PartyForm, db: Writing, access: Here) -> dict:
+        access.need(Level.FULL, rights.PARTIES[parties.find(db, id)["kind"]])
         return {"id": parties.save(db, id, **form.model_dump())}
 
     @routes.post("/parties/{id}/delete", status_code=204)
-    def delete_party(id: int, db: Writing) -> None:
+    def delete_party(id: int, db: Writing, access: Here) -> None:
+        access.need(Level.FULL, rights.PARTIES[parties.find(db, id)["kind"]])
         parties.delete(db, id)
 
     # Reports
@@ -417,6 +476,7 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     @routes.get("/transactions-export")
     def export_transactions(
         db: Reading,
+        kinds: Seen,
         kind: Kind | None = None,
         status: Status | None = None,
         party: int | None = None,
@@ -425,7 +485,7 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
         last: date | None = None,
         format: Literal["xlsx", "csv"] = "xlsx",
     ) -> Response:
-        found = queries.transactions(db, kind, status, party, q, first, last, size=None)["rows"]
+        found = queries.transactions(db, kinds, status, party, q, first, last, size=None)["rows"]
         header = ["Number", "Kind", "Date", "Due", "Name", "Reference", "Memo", "Status", "Total", "Still to pay"]
         rows = [
             (
@@ -534,7 +594,7 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     def delete_reconciliation(id: int, db: Writing) -> None:
         reconcile.delete(db, id)
 
-    @admin.post("/reconciliations/{id}/reopen", status_code=204)
+    @routes.post("/reconciliations/{id}/reopen", status_code=204)
     def reopen(id: int, db: Writing) -> None:
         reconcile.reopen(db, id)
 
@@ -548,37 +608,124 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
     def remove_example(db: Writing) -> None:
         example.remove(db)
 
+    # 1099s for vendors
+
+    def all_numbers(db: Connection, user: User, request: Request) -> dict[int, str]:
+        """Full taxpayer numbers. They are for admins only, and never kept by the browser."""
+        if not user.is_admin:
+            raise HTTPException(403, "Only an admin can see full taxpayer numbers.")
+        return vendor_1099s.full_numbers(db, request.app.state.vault)
+
+    @routes.get("/parties/{id}/tax")
+    def get_tax(id: int, db: Reading) -> dict:
+        return tidy({"tax": vendor_1099s.tax_of(db, id), "classes": vendor_1099s.CLASSES})
+
+    @routes.post("/parties/{id}/tax", status_code=204)
+    def save_tax(id: int, form: VendorTaxForm, db: Writing, request: Request) -> None:
+        typed = form.model_dump()
+        vendor_1099s.save_tax(db, request.app.state.vault, id, **{"class": typed.pop("kind")}, **typed)
+
+    @routes.get("/1099s")
+    def list_1099s(db: Reading, year: int | None = None) -> dict:
+        today = date.today()
+        # In January, and until they are filed, the year that ended is the one to work on.
+        year = year or (today.year - 1 if today.month < 4 else today.year)
+        return tidy(vendor_1099s.overview(db, year, today))
+
+    @routes.get("/1099s/{year}/{party}")
+    def get_1099(year: int, party: int, db: Reading, user: SignedIn, request: Request) -> dict:
+        return tidy(vendor_1099s.details(db, year, party, names_for(user, request)))
+
+    @routes.get("/1099-pdf")
+    def print_1099s(
+        year: int, db: Reading, user: SignedIn, request: Request, party: int | None = None, for_state: bool = False
+    ) -> Response:
+        """What was issued, on the IRS's own forms. The copies for a state need full taxpayer numbers."""
+        vendor_1099s.check_year(year)
+        found = vendor_1099s.issued_forms(db, year, party)
+        if for_state:
+            found = [form for form in found if form["state"]]
+        if not found:
+            raise InputError("No 1099s are issued yet." if not for_state else "None of the issued 1099s has state income.")
+        numbers = all_numbers(db, user, request) if for_state else {}
+        name = f"1099 {year} {found[0]['vendor']['name']}" if party else f"1099s {year}"
+        plain = re.sub(r"[^A-Za-z0-9 _.-]", "", name).strip()
+        headers = {
+            "Content-Disposition": f"inline; filename=\"{plain}.pdf\"; filename*=UTF-8''{quote(name, safe='')}.pdf",
+            "Cache-Control": "no-store",
+        }
+        return Response(forms_1099.printed(found, numbers, for_state), media_type="application/pdf", headers=headers)
+
+    @routes.get("/1099-file")
+    def file_1099s(
+        year: int, db: Reading, user: SignedIn, request: Request, format: Literal["xlsx", "csv"] = "xlsx", full: bool = False
+    ) -> Response:
+        vendor_1099s.check_year(year)
+        header, rows = vendor_1099s.table(db, year, all_numbers(db, user, request) if full else {})
+        answer = write(db, f"Vendor 1099s {year}", header, rows, format)
+        answer.headers["Cache-Control"] = "no-store"
+        return answer
+
+    @routes.post("/1099-numbers")
+    def show_1099_numbers(db: Reading, user: SignedIn, request: Request, response: Response, party: int) -> dict:
+        response.headers["Cache-Control"] = "no-store"
+        return {"tin": all_numbers(db, user, request).get(party, "")}
+
+    @routes.post("/1099-payer", status_code=204)
+    def save_payer(form: PayerForm, db: Writing) -> None:
+        vendor_1099s.save_payer(db, **form.model_dump())
+
+    @routes.post("/1099-accounts", status_code=204)
+    def save_1099_accounts(form: BoxesForm, db: Writing) -> None:
+        vendor_1099s.save_accounts(db, form.accounts)
+
+    @routes.post("/1099s/{year}/issue")
+    def issue_1099s(year: int, form: Issue1099Form, db: Writing, user: SignedIn) -> dict:
+        return {"issued": vendor_1099s.issue(db, user.id, year, form.parties)}
+
+    @routes.post("/1099s/{year}/{party}/withdraw", status_code=204)
+    def withdraw_1099(year: int, party: int, db: Writing) -> None:
+        vendor_1099s.withdraw(db, year, party)
+
+    @routes.post("/1099s/{year}/{party}/entries", status_code=204)
+    def add_1099_entry(year: int, party: int, form: Entry1099Form, db: Writing, user: SignedIn) -> None:
+        vendor_1099s.add_entry(db, user.id, year, party, form.box, read_amount(form.amount, "Amount"), form.note)
+
+    @routes.post("/1099s/{year}/{party}/entries/{entry}/delete", status_code=204)
+    def delete_1099_entry(year: int, party: int, entry: int, db: Writing) -> None:
+        vendor_1099s.delete_entry(db, year, party, entry)
+
     # Setup
 
-    @admin.post("/accounts")
+    @routes.post("/accounts")
     def add_account(form: AccountForm, db: Writing) -> dict:
         return {"id": chart.save_account(db, None, **form.model_dump())}
 
-    @admin.post("/accounts/{id}")
+    @routes.post("/accounts/{id}")
     def save_account(id: int, form: AccountForm, db: Writing) -> dict:
         return {"id": chart.save_account(db, id, **form.model_dump())}
 
-    @admin.post("/accounts/{id}/delete", status_code=204)
+    @routes.post("/accounts/{id}/delete", status_code=204)
     def delete_account(id: int, db: Writing) -> None:
         chart.delete_account(db, id)
 
-    @admin.post("/types")
+    @routes.post("/types")
     def add_type(form: TypeForm, db: Writing) -> dict:
         return {"id": chart.save_type(db, None, **form.model_dump())}
 
-    @admin.post("/types/order", status_code=204)
+    @routes.post("/types/order", status_code=204)
     def order_types(form: OrderForm, db: Writing) -> None:
         chart.order_types(db, form.ids)
 
-    @admin.post("/types/{id}")
+    @routes.post("/types/{id}")
     def save_type(id: int, form: TypeForm, db: Writing) -> dict:
         return {"id": chart.save_type(db, id, **form.model_dump())}
 
-    @admin.post("/types/{id}/delete", status_code=204)
+    @routes.post("/types/{id}/delete", status_code=204)
     def delete_type(id: int, db: Writing) -> None:
         chart.delete_type(db, id)
 
-    @admin.post("/settings", status_code=204)
+    @routes.post("/settings", status_code=204)
     def save_settings(form: SettingsForm, db: Writing) -> None:
         company = " ".join(form.company.split())
         if not company:
@@ -590,5 +737,4 @@ def make_routes(pool: ConnectionPool, signed_in: Callable) -> APIRouter:
             (company, form.fiscal_month, form.closed_through),
         )
 
-    routes.include_router(admin)
     return routes

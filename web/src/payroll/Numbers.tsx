@@ -34,7 +34,7 @@ export function NumbersButton({ numbers, many = false, className }: { numbers: N
   const Icon = numbers.shown ? EyeOff : Eye;
   return (
     <>
-      <button
+      <button data-writes
         type="button"
         className={className ?? "button button-quiet with-icon"}
         onClick={() => (numbers.shown ? numbers.hide() : void numbers.show())}

@@ -84,7 +84,7 @@ The number is shared out over the cells below, in proportion to what they hold, 
 
 ## Who can do what
 
-Everyone with an account can change numbers and scenarios. Only admins can add, rename and delete plans, and change accounts and closed months, under **Set up**. **Undo** takes back your own latest change, except cells that someone has changed since.
+People whose [user group](user-groups.md) has full access to Plan numbers can change numbers and scenarios. Admins, and groups with full access to Plans, accounts and closed months, can add, rename and delete plans, and change accounts and closed months, under **Set up**. **Undo** takes back your own latest change, except cells that someone has changed since.
 
 ## Where the code is
 

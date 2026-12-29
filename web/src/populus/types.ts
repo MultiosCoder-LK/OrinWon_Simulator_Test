@@ -122,6 +122,10 @@ export interface Person
     | "id" | "number" | "name" | "email" | "address" | "ssn_last4" | "has_ssn" | "state" | "labor_id" | "hired" | "ended" | "flsa_exempt"
     | "filing" | "two_jobs" | "credits" | "other_income" | "deductions" | "extra" | "exempt" | "rates" | "enrollments"
   > {
+  /** Pay period codes with the day they start, newest first. */
+  calendars: { starts: string; code: string }[];
+  /** The last day that they were paid for. Only for admins. */
+  paid_through: string | null;
   preferred_name: string;
   birth_date: string | null;
   phone: string;

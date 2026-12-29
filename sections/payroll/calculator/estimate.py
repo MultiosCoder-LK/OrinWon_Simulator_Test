@@ -9,11 +9,12 @@ from decimal import Decimal
 from psycopg import Connection
 
 from sections.payroll.engine import leave
-from sections.payroll.engine.federal import FILINGS, W4, ZERO, cents, find_year
+from sections.payroll.engine.federal import FILINGS, W4, ZERO, cents
 from sections.payroll.engine.paycheck import CODES, PLAN_KINDS, Before, Enrollment, Line, Paycheck, kind_of
 from sections.payroll.engine.people import load_employees, load_enrollments, load_taxes, person_of, rate_on, taxes_for, w4_of, works_on
-from sections.payroll.engine.periods import Period, Settings, load_settings, period_of
-from sections.payroll.engine.places import Figures, Month, Person
+from sections.payroll.engine.calendars import next_pay_day
+from sections.payroll.engine.periods import load_settings, settings_of
+from sections.payroll.engine.places import Figures, Month, Person, find_year
 from sections.payroll.engine.runs import months_before, sums, totals_before, work_out_check
 
 HOURLY = ("REG", "OT", "DT")
@@ -102,7 +103,7 @@ def _whole_year(case: Case, figures: Figures, taxes: list, regular: list[Line], 
 
 def work_out(db: Connection, case: Case, employee_id: int | None = None) -> Estimate:
     """With an employee, limits count on from what they were paid earlier in the year, as in a pay run."""
-    find_year(case.pay_day.year)
+    find_year(db, case.pay_day.year)
     regular = _regular_pay(case)
     extra = [Line("pay", code, CODES[code].name, amount) for code, amount in case.extra if amount]
     if not regular and not extra:
@@ -152,24 +153,16 @@ def basics(db: Connection) -> dict:
     settings, today = load_settings(db), date.today()
     names = leave.pay_names(db)
     return {
-        "today": today, "pay_day": _next_pay_day(settings, today).pay_day, "frequency": settings.frequency, "filings": FILINGS,
+        "today": today, "pay_day": next_pay_day(settings, today).pay_day, "frequency": settings.frequency, "filings": FILINGS,
         "hourly": {code: names[code] for code in HOURLY}, "extra": {code: names[code] for code in EXTRA},
         "plan_kinds": {kind: name for kind, (name, *_) in PLAN_KINDS.items()},
     }  # fmt: skip
 
 
-def _next_pay_day(settings: Settings, today: date) -> Period:
-    """The pay period that is paid next."""
-    period = period_of(settings, today)
-    while (earlier := period_of(settings, period.first - timedelta(days=1))).pay_day >= today:
-        period = earlier
-    return period
-
-
 def of_employee(db: Connection, employee: dict) -> dict:
     """Someone's pay, tax forms and benefits as they are on their next pay day, to start from."""
-    settings = load_settings(db)
-    period = _next_pay_day(settings, date.today())
+    settings = settings_of(db, employee, date.today())
+    period = next_pay_day(settings, date.today())
     rate = rate_on(employee, period.last)
     weekly = db.execute("SELECT weekly_hours FROM hr_people WHERE employee_id = %s", (employee["id"],)).fetchone()["weekly_hours"]
     usual = min(weekly, settings.weekly_overtime)

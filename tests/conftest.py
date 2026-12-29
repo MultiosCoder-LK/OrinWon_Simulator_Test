@@ -1,3 +1,4 @@
+import json
 import re
 from http.cookies import SimpleCookie
 from json import dumps, loads
@@ -115,9 +116,41 @@ def passcode_in(message: str) -> str:
     return re.search(r"passcode is (\w{6})$", message, re.M).group(1)
 
 
+# What most tests need someone who isn't an admin to have.
+EVERYDAY = {
+    "finance": "full",
+    "finance/budget-and-forecast/setup": "read",
+    "accounting": "full",
+    "accounting/accounting-system/accounts": "read",
+    "accounting/accounting-system/types": "read",
+    "accounting/accounting-system/setup": "read",
+    "payroll": "own",
+    "travel": "own",
+    "reporting": "full",
+    "hr": "own",
+}
+
+
+def join_everyday(db) -> None:
+    """Put everyone with a login in a group with everyday access."""
+    group = db.execute(
+        "INSERT INTO user_groups (name, access) VALUES ('Everyday', %s) ON CONFLICT (lower(name)) DO UPDATE SET access = excluded.access RETURNING id",
+        (json.dumps(EVERYDAY),),
+    ).fetchone()["id"]
+    db.execute("INSERT INTO user_group_members (group_id, user_id) SELECT %s, id FROM users ON CONFLICT DO NOTHING", (group,))
+
+
 @pytest.fixture
-def sam(site, inbox):
-    """A browser that is logged in as sam@example.com. Returns it with the key."""
+def sam(newcomer, pool):
+    """Someone with everyday access. Returns their browser and key."""
+    with pool.connection() as db:
+        join_everyday(db)
+    return newcomer
+
+
+@pytest.fixture
+def newcomer(site, inbox):
+    """A browser that is logged in as sam@example.com, who is in no group yet. Returns it with the key."""
     site.post("/api/register", json={"email": SAM})
     key = key_in(inbox()[-1])
     site.post("/api/passcode", json={"account": SAM})

@@ -5,7 +5,7 @@ export type Frequency = "weekly" | "biweekly" | "semimonthly" | "monthly";
 export type Kind = "salary" | "hourly";
 
 export interface Basics {
-  is_admin: boolean;
+  sees_everyone: boolean;
   /** The employee that the login is connected to. */
   me: number | null;
   employees: { id: number; number: number; name: string }[];

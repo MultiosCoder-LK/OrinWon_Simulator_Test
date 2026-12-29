@@ -171,9 +171,10 @@ export function PartyOptions({ chosen, kind }: { chosen: string; kind: PartyKind
 }
 
 export function PartyLink({ id, name }: { id: number | null; name: string | null }) {
+  const party = useLedger().basics.parties.find((known) => known.id === id);
   if (!id) return null;
   return (
-    <Go view="party" params={{ id }}>
+    <Go view="party" params={{ id, kind: party?.kind }}>
       {name}
     </Go>
   );

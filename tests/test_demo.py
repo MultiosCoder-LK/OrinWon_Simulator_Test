@@ -37,6 +37,13 @@ def test_both_people_can_enter_and_have_a_record(demo):
     assert call(demo, "POST", "/demo/enter/nobody").status == 404
 
 
+def test_the_employee_sees_only_their_own(demo):
+    assert call(demo, "POST", "/demo/enter/employee").status == 204
+    assert {section["slug"] for section in call(demo, "GET", "/api/sections").json()} == {"payroll", "travel", "hr"}
+    home = call(demo, "GET", "/api/sections/travel/travel-expense/home")
+    assert home.status == 200 and b"Software training in Atlanta" in home.body and b"Trade show" not in home.body
+
+
 def test_every_email_can_be_read(demo):
     emails = call(demo, "GET", "/demo/emails").json()
     assert {email["address"] for email in emails} == {email for email, _ in server.PEOPLE.values()}

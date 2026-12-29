@@ -31,7 +31,7 @@ export function StatementView({ id }: { id: string }) {
           <h2>Pay statement{run.status === "voided" && " (voided)"}</h2>
         </div>
         <div className="view-actions paystub-actions">
-          {basics.is_admin && (
+          {basics.sees_everyone && (
             <Go view="run" params={{ id: run.id }} className="button button-quiet">
               {run.label}
             </Go>
