@@ -14,9 +14,10 @@ from typing import Any
 from pglite_bridge import send as _send
 from pyodide.ffi import to_js
 
-from . import errors
+from . import errors, sql
 from .convert import dump, load
 from .errors import Error, IntegrityError
+from .rows import dict_row, tuple_row
 
 __all__ = ["Connection", "Cursor", "Error", "IntegrityError"]
 
@@ -70,7 +71,7 @@ def _bound(query: str, values: Any) -> bytes:
 class _Answer:
     def __init__(self) -> None:
         self.columns: list[tuple[str, int]] = []
-        self.rows: list[dict] = []
+        self.rows: list[tuple] = []
         self.count = -1
 
 
@@ -109,30 +110,35 @@ def _columns(body: bytes) -> list[tuple[str, int]]:
     return found
 
 
-def _row(columns: list[tuple[str, int]], body: bytes) -> dict:
-    at, row = 2, {}
-    for name, oid in columns:
+def _row(columns: list[tuple[str, int]], body: bytes) -> tuple:
+    at, row = 2, []
+    for _, oid in columns:
         (length,) = struct.unpack_from("!i", body, at)
         at += 4
         if length < 0:
-            row[name] = None
+            row.append(None)
         else:
-            row[name] = load(oid, body[at : at + length].decode())
+            row.append(load(oid, body[at : at + length].decode()))
             at += length
-    return row
+    return tuple(row)
 
 
 class Cursor:
-    """Rows are always dictionaries, as OrinWon asks of the real one with dict_row."""
+    """Rows are dictionaries, as OrinWon asks of the real one with dict_row, unless it asks for tuples."""
 
-    def __init__(self) -> None:
-        self._rows: Iterator[dict] = iter(())
+    def __init__(self, row_factory: Any = dict_row) -> None:
+        self._as_tuples = row_factory is tuple_row
+        self._rows: Iterator = iter(())
         self.rowcount = -1
 
-    def execute(self, query: str, values: Any = None) -> "Cursor":
+    def execute(self, query: str | sql.Composable, values: Any = None) -> "Cursor":
+        if isinstance(query, sql.Composable):
+            query = query.as_string()
         messages = _message(b"Q", query.encode() + b"\0") if values is None else _bound(query, values)
         answer = _run(messages)
-        self._rows, self.rowcount = iter(answer.rows), answer.count
+        names = [name for name, _ in answer.columns]
+        self._rows = iter(answer.rows) if self._as_tuples else (dict(zip(names, row, strict=True)) for row in answer.rows)
+        self.rowcount = answer.count
         return self
 
     def executemany(self, query: str, many: Iterable) -> None:
@@ -140,13 +146,13 @@ class Cursor:
         for values in many:
             self.rowcount += max(_run(_bound(query, values)).count, 0)
 
-    def fetchone(self) -> dict | None:
+    def fetchone(self) -> Any:
         return next(self._rows, None)
 
-    def fetchall(self) -> list[dict]:
+    def fetchall(self) -> list:
         return list(self._rows)
 
-    def __iter__(self) -> Iterator[dict]:
+    def __iter__(self) -> Iterator:
         return self._rows
 
     def __enter__(self) -> "Cursor":
@@ -160,10 +166,14 @@ class Connection:
     def __init__(self) -> None:
         self._depth = 0
 
-    def cursor(self) -> Cursor:
-        return Cursor()
+    def cursor(self, row_factory: Any = dict_row) -> Cursor:
+        return Cursor(row_factory)
 
     def execute(self, query: str, values: Any = None) -> Cursor:
+        if self._depth > 1 and isinstance(query, str) and query.startswith("SET TRANSACTION"):
+            # On the real website this is a connection of its own. Here it is part of another one's transaction,
+            # which can't change anymore, and nothing else can write in the meantime anyway.
+            return Cursor()
         return Cursor().execute(query, values)
 
     @contextmanager

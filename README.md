@@ -54,7 +54,7 @@ Any AI agent that can open web links can read it, or look up new figures for it.
 | `demo/` | The demo's two logins, its inbox, its sample trips, and a stand-in for the database driver |
 | `tests/` | OrinWon's tests |
 
-What the tools do is in [docs/budget-and-forecast.md](docs/budget-and-forecast.md), [docs/accounting.md](docs/accounting.md), [docs/payroll.md](docs/payroll.md), [docs/travel-and-expense.md](docs/travel-and-expense.md) and [docs/populus.md](docs/populus.md). Who can open what is in [docs/user-groups.md](docs/user-groups.md). The made-up company is in [docs/sample-data.md](docs/sample-data.md). Adding a page is in [docs/adding-a-page.md](docs/adding-a-page.md).
+What the tools do is in [docs/budget-and-forecast.md](docs/budget-and-forecast.md), [docs/accounting.md](docs/accounting.md), [docs/payroll.md](docs/payroll.md), [docs/travel-and-expense.md](docs/travel-and-expense.md), [docs/reporting.md](docs/reporting.md) and [docs/populus.md](docs/populus.md). Who can open what is in [docs/user-groups.md](docs/user-groups.md). The made-up company is in [docs/sample-data.md](docs/sample-data.md). Adding a page is in [docs/adding-a-page.md](docs/adding-a-page.md).
 
 ## How it works
 

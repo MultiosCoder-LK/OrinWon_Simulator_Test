@@ -53,3 +53,10 @@ def test_opening_it_again_keeps_what_is_there(demo):
     count = "SELECT count(*) AS n FROM pay_employees"
     before = demo.pool._connection.execute(count).fetchone()
     assert run_sync(server.start()).pool._connection.execute(count).fetchone() == before
+
+
+def test_reports_open_with_data_and_without_the_demo_s_own_tables(demo):
+    assert call(demo, "POST", "/demo/enter/admin").status == 204
+    path = "/api/sections/reporting/reporting-tool"
+    new = call(demo, "GET", f"{path}/new")
+    assert new.status == 200 and new.json()["tables"] == [] and new.json()["left_out"] == []

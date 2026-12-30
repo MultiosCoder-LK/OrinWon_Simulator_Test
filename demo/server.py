@@ -19,6 +19,7 @@ from orinwon.main import COOKIE, create_app
 from orinwon.pages import InputError
 from orinwon.vault import Vault
 from sections.payroll.engine import taxfile
+from sections.reporting.tool import automatic
 
 from . import example
 from .browser import Answer, ask
@@ -29,6 +30,10 @@ PEOPLE = {
     "admin": ("grace.holloway@larkhaven.example", "grace"),
     "employee": ("owen.murphy@larkhaven.example", "owen"),
 }
+
+
+# The demo's own tables aren't data for reports.
+automatic.OWN |= {"demo_emails", "demo_cookies", "demo_ready"}
 
 
 class Inbox(Mailer):

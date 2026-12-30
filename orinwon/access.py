@@ -38,6 +38,8 @@ class Access:
 
     is_admin: bool = False
     groups: tuple[Mapping[str, str], ...] = ()
+    # The numbers of those groups.
+    ids: frozenset[int] = frozenset()
 
     def level(self, place: str) -> Level:
         if self.is_admin:
@@ -132,14 +134,14 @@ class Groups:
         with self._pool.connection() as db:
             rows = db.execute(
                 """
-                SELECT access FROM user_groups WHERE id IN (
+                SELECT id, access FROM user_groups WHERE id IN (
                     SELECT group_id FROM user_group_members LEFT JOIN pay_employees ON pay_employees.id = employee_id
                     WHERE user_group_members.user_id = %(user)s OR pay_employees.user_id = %(user)s
                 )
                 """,
                 {"user": user.id},
             ).fetchall()
-        return Access(groups=tuple(row["access"] for row in rows))
+        return Access(groups=tuple(row["access"] for row in rows), ids=frozenset(row["id"] for row in rows))
 
     def everything(self, logins: Iterable[User]) -> dict:
         """The groups, and everyone who can be in one. An employee and their login are one person."""

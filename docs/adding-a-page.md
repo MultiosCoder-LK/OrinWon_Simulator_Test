@@ -65,3 +65,7 @@ section.planned("Savings goal", "How much to put aside each month.")
 ## Changing the database
 
 Add a numbered file such as `database/002_invoices.sql`. It runs the next time someone opens the demo, which then starts with a new example. Don't edit files that have already run.
+
+## New tables and reports
+
+Tables and columns that a migration adds show up in the reporting tool by themselves, for admins first. Mark private ones with `COMMENT ON COLUMN … IS 'Private'`. See [Reporting tool](reporting.md#new-tables-and-fields).

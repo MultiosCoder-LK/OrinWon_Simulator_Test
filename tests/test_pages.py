@@ -43,8 +43,8 @@ def test_bad_input_is_explained(sam):
     assert (response.status_code, response.json()["detail"]) == (400, "Loan amount: enter a number.")
 
 
-def test_planned_and_missing_pages(sam):
-    for path in ("reporting/reporting-tool", "finance/nope", "nope/nope"):
+def test_missing_pages(sam):
+    for path in ("reporting/nope", "finance/nope", "nope/nope"):
         assert sam[0].get(f"/api/sections/{path}").status_code == 404
 
 

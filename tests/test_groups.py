@@ -88,7 +88,9 @@ def test_every_address_has_a_rule(pool):
                 called = re.sub(r"\{\w+\}", "7", path)
                 fitting = [rule for rule in page.rules if rule.method in ("*", method) and re.fullmatch(rule.path, called)]
                 # Paths that name a kind have a rule for each kind.
-                assert fitting or "{kind}" in path, (page.slug, method, path)
+                # Choosing who sees new fields is for admins only on purpose. test_only_admins_choose checks it.
+                for_admins = (page.slug, path) == ("reporting-tool", "/new")
+                assert fitting or "{kind}" in path or for_admins, (page.slug, method, path)
     assert count > 300
 
 

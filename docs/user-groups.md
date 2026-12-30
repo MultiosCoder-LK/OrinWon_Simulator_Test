@@ -9,6 +9,8 @@ Admins make groups on the Admin page, under User groups. A group says what its p
 | Own records only | For Payroll, HR and Travel & Expense: your own timecard, pay, leave, record, trips and expense reports. In Travel & Expense, managers also decide about those of their people |
 | Unavailable | It isn't in the menus, in search or at its address |
 
+Access to Reporting doesn't open any data by itself. Each table there also needs access to the tab that it comes from. See [Reporting tool](reporting.md#who-sees-what).
+
 - **What a group doesn't say** about a tab follows its application, and then its section. So "Accounting: read only" with "Bills: full access" is a whole group.
 - **In more than one group**, a person gets the most that any of them allows.
 - **People** are added by their login, or as an employee. An employee without a login can be added ahead of time, and the group counts once their login is connected in Populus.

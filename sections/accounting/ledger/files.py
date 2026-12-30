@@ -32,9 +32,12 @@ def report_table(report: Report) -> tuple[list[str], list[tuple[list[Cell], int,
 
 def write_excel(
     company: str, title: str, period: str, header: list[str], rows: list[tuple[list[Cell], int, bool]],
-    percents: tuple[int, ...] = (),
+    percents: tuple[int, ...] = (), formats: list[str | None] | None = None,
 ) -> bytes:
-    """Three lines that say what it is, then the table. percents are the places of columns with percentages."""
+    """Three lines that say what it is, then the table. percents are the places of columns with percentages.
+
+    formats is for tables with other numbers than amounts, and has the format of every column.
+    """
     book = Workbook()
     sheet = book.active
     sheet.title = re.sub(r"[\[\]:*?/\\]", " ", title)[:31]
@@ -57,7 +60,7 @@ def write_excel(
             else:
                 cell.value = value
             if isinstance(value, Decimal):
-                cell.number_format = FORMATS["percent" if place in percents else "money"]
+                cell.number_format = (formats and formats[place]) or FORMATS["percent" if place in percents else "money"]
             elif isinstance(value, date):
                 cell.number_format = "yyyy-mm-dd"
             cell.font = Font(bold=bold)
